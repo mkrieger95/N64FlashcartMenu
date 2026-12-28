@@ -47,20 +47,33 @@ rom_region_t rom_region_get(rom_destination_type_t destination, bool region_free
  * entries. Only retain groups with more than one distinct revision number.
  * This is advisory metadata, not a checksum/identity verification.
  */
+/* Raw four-byte header codes, not NUL-terminated strings. */
 static const char multi_revision_codes[][4] = {
-    "CZLE", "CZLJ", "N9ME", "NAYE", "NBCE", "NBIE",
-    "NBKE", "NCTE", "NCUE", "NCWP", "ND3E", "NDME",
-    "NDYE", "NDYP", "NEPE", "NFXE", "NFXJ", "NG5J",
-    "NGSJ", "NISE", "NJ5J", "NK4J", "NKIE", "NKMJ",
-    "NKTJ", "NKTP", "NMFJ", "NMIS", "NMKE", "NMXE",
-    "NOBE", "NP4J", "NP6J", "NPAJ", "NPDE", "NPEJ",
-    "NPFJ", "NPOE", "NPOP", "NPSJ", "NREE", "NRSE",
-    "NRSP", "NRWE", "NSFE", "NSJJ", "NSMJ", "NSVE",
-    "NSWE", "NSYE", "NT2E", "NTFE", "NTHD", "NTHE",
-    "NTME", "NTUD", "NTUE", "NTUP", "NUTJ", "NW4E",
-    "NW4P", "NWDJ", "NWGE", "NWLE", "NWLP", "NWNE",
-    "NWRE", "NWRJ", "NWSJ", "NYWJ", "NZLP", "NZSJ",
-    "NZSP",
+    {'C', 'Z', 'L', 'E'}, {'C', 'Z', 'L', 'J'}, {'N', '9', 'M', 'E'},
+    {'N', 'A', 'Y', 'E'}, {'N', 'B', 'C', 'E'}, {'N', 'B', 'I', 'E'},
+    {'N', 'B', 'K', 'E'}, {'N', 'C', 'T', 'E'}, {'N', 'C', 'U', 'E'},
+    {'N', 'C', 'W', 'P'}, {'N', 'D', '3', 'E'}, {'N', 'D', 'M', 'E'},
+    {'N', 'D', 'Y', 'E'}, {'N', 'D', 'Y', 'P'}, {'N', 'E', 'P', 'E'},
+    {'N', 'F', 'X', 'E'}, {'N', 'F', 'X', 'J'}, {'N', 'G', '5', 'J'},
+    {'N', 'G', 'S', 'J'}, {'N', 'I', 'S', 'E'}, {'N', 'J', '5', 'J'},
+    {'N', 'K', '4', 'J'}, {'N', 'K', 'I', 'E'}, {'N', 'K', 'M', 'J'},
+    {'N', 'K', 'T', 'J'}, {'N', 'K', 'T', 'P'}, {'N', 'M', 'F', 'J'},
+    {'N', 'M', 'I', 'S'}, {'N', 'M', 'K', 'E'}, {'N', 'M', 'X', 'E'},
+    {'N', 'O', 'B', 'E'}, {'N', 'P', '4', 'J'}, {'N', 'P', '6', 'J'},
+    {'N', 'P', 'A', 'J'}, {'N', 'P', 'D', 'E'}, {'N', 'P', 'E', 'J'},
+    {'N', 'P', 'F', 'J'}, {'N', 'P', 'O', 'E'}, {'N', 'P', 'O', 'P'},
+    {'N', 'P', 'S', 'J'}, {'N', 'R', 'E', 'E'}, {'N', 'R', 'S', 'E'},
+    {'N', 'R', 'S', 'P'}, {'N', 'R', 'W', 'E'}, {'N', 'S', 'F', 'E'},
+    {'N', 'S', 'J', 'J'}, {'N', 'S', 'M', 'J'}, {'N', 'S', 'V', 'E'},
+    {'N', 'S', 'W', 'E'}, {'N', 'S', 'Y', 'E'}, {'N', 'T', '2', 'E'},
+    {'N', 'T', 'F', 'E'}, {'N', 'T', 'H', 'D'}, {'N', 'T', 'H', 'E'},
+    {'N', 'T', 'M', 'E'}, {'N', 'T', 'U', 'D'}, {'N', 'T', 'U', 'E'},
+    {'N', 'T', 'U', 'P'}, {'N', 'U', 'T', 'J'}, {'N', 'W', '4', 'E'},
+    {'N', 'W', '4', 'P'}, {'N', 'W', 'D', 'J'}, {'N', 'W', 'G', 'E'},
+    {'N', 'W', 'L', 'E'}, {'N', 'W', 'L', 'P'}, {'N', 'W', 'N', 'E'},
+    {'N', 'W', 'R', 'E'}, {'N', 'W', 'R', 'J'}, {'N', 'W', 'S', 'J'},
+    {'N', 'Y', 'W', 'J'}, {'N', 'Z', 'L', 'P'}, {'N', 'Z', 'S', 'J'},
+    {'N', 'Z', 'S', 'P'},
 };
 
 bool rom_region_has_revisions(const char game_code[4]) {
