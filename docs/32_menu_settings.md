@@ -23,10 +23,13 @@ In General settings, select a menu control preset. The default is unchanged.
 | Swap A / B | B | A | R | Start |
 | Swap Start / R | A | B | Start | R |
 | Swap both | B | A | Start | R |
+| Custom | User-defined | User-defined | User-defined | User-defined |
 
-Directional controls and L/Z context actions remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: dark blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
+Choose **Customize Buttons** in General settings to edit the saved Custom mapping. Use Up/Down to select one of the six slots (Confirm, Back, Options, Settings, Context, or Context alternate), and Left/Right to cycle through A, B, R, Start, L and Z. Assigning an already-used button swaps the two slots: all five actions stay reachable, with two buttons for Context. Apply saves and activates Custom, Cancel leaves the current profile and saved mapping untouched, and Reset draft restores the original mapping without saving. Switching presets retains the saved Custom mapping.
 
-The profile is stored in `sd:/menu/config.ini` under `[menu]` as `button_profile` (0–3). Missing or invalid values use Default. To recover the default controls without navigating settings, set this value to 0 and reboot.
+D-Pad, stick and C-button navigation remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: dark blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
+
+The profile is stored in `sd:/menu/config.ini` under `[menu]` as `button_profile` (0–4, Custom = 4). The custom mapping is stored as `custom_buttons=ABRSLZ` (six unique letters in Confirm, Back, Options, Settings, Context, Context alternate order; S means Start). Missing or invalid profile values use Default; malformed custom mappings restore the original assignment and fall back to Default when Custom is active. To recover the default controls without navigating settings, set `button_profile=0` and reboot.
 
 ### Show Hidden Files
 

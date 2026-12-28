@@ -11,6 +11,7 @@ typedef enum {
     BUTTON_PROFILE_SWAP_AB,
     BUTTON_PROFILE_SWAP_MENU,
     BUTTON_PROFILE_SWAP_BOTH,
+    BUTTON_PROFILE_CUSTOM,
     BUTTON_PROFILE_COUNT,
 } button_profile_t;
 
@@ -33,9 +34,24 @@ enum {
     MENU_BUTTON_Z = 1u << 5,
 };
 
+/* Six physical buttons, each used exactly once. The last two slots
+ * are interchangeable context aliases; neither can steal another action. */
+#define BUTTON_MAPPING_SLOTS 6
+typedef struct {
+    uint8_t buttons[BUTTON_MAPPING_SLOTS];
+} button_mapping_t;
+#define BUTTON_MAPPING_DEFAULT { .buttons = {MENU_BUTTON_A, MENU_BUTTON_B, MENU_BUTTON_R, MENU_BUTTON_START, MENU_BUTTON_L, MENU_BUTTON_Z} }
+
 button_profile_t button_profile_validate(int profile);
-unsigned button_profile_mask(button_profile_t profile, menu_button_action_t action);
-menu_button_action_t button_profile_action(button_profile_t profile, unsigned pressed);
+bool button_mapping_valid(const button_mapping_t *mapping);
+button_mapping_t button_mapping_for_profile(button_profile_t profile, const button_mapping_t *custom);
+bool button_mapping_parse(button_mapping_t *mapping, const char *text);
+void button_mapping_format(const button_mapping_t *mapping, char text[BUTTON_MAPPING_SLOTS + 1]);
+bool button_mapping_assign(button_mapping_t *mapping, unsigned slot, unsigned button);
+void button_mapping_cycle(button_mapping_t *mapping, unsigned slot, int direction);
+const char *button_mapping_prompt(const button_mapping_t *mapping, unsigned slot);
+unsigned button_profile_mask(button_profile_t profile, const button_mapping_t *custom, menu_button_action_t action);
+menu_button_action_t button_profile_action(button_profile_t profile, const button_mapping_t *custom, unsigned pressed);
 
 /* Explicit markup tokens in authored menu strings. They expand after printf
  * formatting, so existing styles (including disabled gray) can be restored.
@@ -56,6 +72,6 @@ menu_button_action_t button_profile_action(button_profile_t profile, unsigned pr
  * Returns bytes required excluding NUL; truncation is detectable by the caller.
  */
 size_t button_prompts_expand(char *dest, size_t capacity, const char *text, size_t length,
-                             button_profile_t profile, unsigned base_style, bool glyphs);
+                             button_profile_t profile, const button_mapping_t *custom, unsigned base_style, bool glyphs);
 
 #endif

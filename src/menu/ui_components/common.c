@@ -24,15 +24,16 @@ void ui_components_bind_button_settings(const settings_t *settings) {
 static char *expand_button_text(char *text, size_t *length, unsigned style, char *scratch, size_t capacity) {
     if (!memchr(text, PROMPT_MARKER, *length)) return text;
     button_profile_t profile = button_settings ? button_settings->button_profile : BUTTON_PROFILE_DEFAULT;
+    const button_mapping_t *custom = button_settings ? &button_settings->custom_buttons : NULL;
     bool glyphs = fonts_have_button_glyphs();
-    size_t needed = button_prompts_expand(scratch, capacity, text, *length, profile, style, glyphs);
+    size_t needed = button_prompts_expand(scratch, capacity, text, *length, profile, custom, style, glyphs);
     if (needed < capacity) {
         *length = needed;
         return scratch;
     }
     char *expanded = malloc(needed + 1);
     if (!expanded) return text;
-    button_prompts_expand(expanded, needed + 1, text, *length, profile, style, glyphs);
+    button_prompts_expand(expanded, needed + 1, text, *length, profile, custom, style, glyphs);
     *length = needed;
     return expanded;
 }

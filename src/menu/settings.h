@@ -24,6 +24,7 @@ typedef enum {
 typedef struct {
     /** @brief Saved menu button mapping. */
     button_profile_t button_profile;
+    button_mapping_t custom_buttons;
 
     /** @brief Settings version */
     int schema_revision;

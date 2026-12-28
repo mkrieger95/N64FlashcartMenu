@@ -107,7 +107,7 @@ static void actions_update_buttons (menu_t *menu) {
         (pressed.l     ? MENU_BUTTON_L     : 0) |
         (pressed.z     ? MENU_BUTTON_Z     : 0);
 
-    switch (button_profile_action(menu->settings.button_profile, buttons)) {
+    switch (button_profile_action(menu->settings.button_profile, &menu->settings.custom_buttons, buttons)) {
         case MENU_ACTION_ENTER: menu->actions.enter = true; break;
         case MENU_ACTION_BACK: menu->actions.back = true; break;
         case MENU_ACTION_OPTIONS: menu->actions.options = true; break;
