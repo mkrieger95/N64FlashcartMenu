@@ -1364,6 +1364,13 @@ void view_music_player_init (menu_t *menu) {
 
 void view_music_player_display (menu_t *menu, surface_t *display) {
     if (player_state == PLAYER_LOADING) {
+        if (menu->actions.back) {
+            sound_play_effect(SFX_EXIT);
+            menu->next_mode = MENU_MODE_BROWSER;
+            draw_loading_screen(display);
+            deinit();
+            return;
+        }
         /* Poll cover art decoder if active */
         bool done = loading_tick(menu);
         draw_loading_screen(display);

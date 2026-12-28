@@ -154,6 +154,8 @@ The commands from `list-dir` to `free-space` are the file commands. These rules 
 * `free-space` gives one line: `<total bytes> <free bytes>`.
 * The browser reloads the directory after `make-dir`, `delete` and `rename`.
 * `put-file` does not reload the browser, because one file can use many commands. To show a new file, write it with a temporary name and then use `rename`.
+* Numbers must contain unsigned decimal digits and fit their supported range. Nonzero `put-file` offsets must be within an existing file or at its end; gaps are rejected. Root and ambiguous path components (dot-only names, trailing dots/spaces and control characters) are rejected for destructive operations. Recursive deletion stops on errors, is not atomic, and does not descend into a read-only directory.
+* Legacy `send-file` checks its declared length (maximum 4 MiB) and available payload before opening the destination. As before, the terminal NUL is required; on 64Drive it may only be checked after the write to avoid re-polling the cartridge when consuming the last byte. This does not make file replacement atomic.
 * `put-file`, `delete` and `rename` give the result code 16 (`FR_LOCKED`) while an archive is open or a menu file stream (audio, image decoding or background cache restoration) is active. The legacy `send-file` command returns a text error in the same circumstances. The lock applies to all targets, including parent directories; read-only USB commands remain available. Exit the music player or let image loading finish before retrying.
 
 
