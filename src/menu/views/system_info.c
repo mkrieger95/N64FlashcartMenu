@@ -30,6 +30,9 @@ static struct {
     char video[40];
     char firmware[24];
     char clock[24];
+    char total_capacity[16];
+    char used_capacity[16];
+    char free_capacity[16];
     bool storage_available;
     filesystem_info_t fs;
 } hardware;
@@ -106,6 +109,12 @@ static void refresh (menu_t *menu) {
     bool sd = menu->storage_prefix && strcmp(menu->storage_prefix, "sd:/") == 0;
     hardware.storage = sd ? "SD card" : ique ? "iQue internal" : "No SD mount";
     hardware.storage_available = sd && filesystem_get_info(&hardware.fs);
+    if (hardware.storage_available) {
+        filesystem_format_capacity(hardware.total_capacity, sizeof(hardware.total_capacity), hardware.fs.total_bytes);
+        filesystem_format_capacity(hardware.used_capacity, sizeof(hardware.used_capacity),
+            hardware.fs.total_bytes - hardware.fs.free_bytes);
+        filesystem_format_capacity(hardware.free_capacity, sizeof(hardware.free_capacity), hardware.fs.free_bytes);
+    }
 }
 
 static void process (menu_t *menu) {
@@ -136,13 +145,6 @@ static void draw_line (int x, int y, menu_font_style_t style, const char *label,
 static void draw_heading (int x, int y, const char *heading) {
     draw_line(x, y, STL_BLUE, heading, "");
     ui_components_box_draw(x, y + ROW_HEIGHT, x + COLUMN_WIDTH, y + ROW_HEIGHT + 1, TAB_INACTIVE_BORDER_COLOR);
-}
-
-static void draw_capacity (int y, const char *label, uint64_t bytes) {
-    /* MiB keeps the units precise and fits even multi-terabyte SD volumes. */
-    char value[24];
-    snprintf(value, sizeof(value), "%llu MiB", (unsigned long long)(bytes / (1024u * 1024u)));
-    draw_line(DASHBOARD_X, y, STL_DEFAULT, label, value);
 }
 
 static void draw_storage_usage (uint64_t used, uint64_t total) {
@@ -206,9 +208,9 @@ static void draw (menu_t *menu, surface_t *d) {
     if (hardware.storage_available) {
         uint64_t used = hardware.fs.total_bytes - hardware.fs.free_bytes;
         draw_line(DASHBOARD_X, LOWER_Y + 45, STL_DEFAULT, "Filesystem: ", hardware.fs.type);
-        draw_capacity(LOWER_Y + 65, "Total: ", hardware.fs.total_bytes);
-        draw_capacity(LOWER_Y + 85, "Used: ", used);
-        draw_capacity(LOWER_Y + 105, "Free: ", hardware.fs.free_bytes);
+        draw_line(DASHBOARD_X, LOWER_Y + 65, STL_DEFAULT, "Total: ", hardware.total_capacity);
+        draw_line(DASHBOARD_X, LOWER_Y + 85, STL_DEFAULT, "Used: ", hardware.used_capacity);
+        draw_line(DASHBOARD_X, LOWER_Y + 105, STL_DEFAULT, "Free: ", hardware.free_capacity);
         draw_storage_usage(used, hardware.fs.total_bytes);
     } else {
         draw_line(DASHBOARD_X, LOWER_Y + 45, STL_GRAY, "Capacity: ", "Unavailable");

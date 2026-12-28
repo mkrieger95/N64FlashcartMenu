@@ -87,7 +87,38 @@ static void test_legacy_capacity (void) {
     TEST_CHECK(!filesystem_capacity(&total, &free));
 }
 
+static void test_capacity_format (void) {
+    static const struct {
+        uint64_t bytes;
+        const char *expected;
+    } cases[] = {
+        {0, "0 B"},
+        {999, "999 B"},
+        {1000, "1.0 KB"},
+        {1234, "1.2 KB"},
+        {999949, "999.9 KB"},
+        {999950, "1.0 MB"},
+        {UINT64_C(1000000), "1.0 MB"},
+        {UINT64_C(125000000), "125.0 MB"},
+        {UINT64_C(999950000), "1.0 GB"},
+        {UINT64_C(128000000000), "128.0 GB"},
+        {UINT64_C(121856) * 1048576, "127.8 GB"},
+        {UINT64_C(43868) * 1048576, "46.0 GB"},
+        {UINT64_C(77988) * 1048576, "81.8 GB"},
+        {UINT64_C(1000000000000), "1.0 TB"},
+        {UINT64_C(1500000000000), "1.5 TB"},
+        {UINT64_MAX, "18.4 EB"},
+    };
+    char value[16];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        filesystem_format_capacity(value, sizeof(value), cases[i].bytes);
+        TEST_CHECK(strcmp(value, cases[i].expected) == 0);
+        TEST_MSG("Expected %s, got %s", cases[i].expected, value);
+    }
+}
+
 TEST_LIST = {
+    {"automatic decimal capacity units and rounding", test_capacity_format},
     {"filesystem types and sizes", test_filesystem_types},
     {"large, full and empty volumes", test_large_volume},
     {"unavailable and invalid volumes", test_failure},

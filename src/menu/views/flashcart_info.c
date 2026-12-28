@@ -111,9 +111,11 @@ static void refresh_sd_capacity (menu_t *menu) {
         snprintf(sd_capacity, sizeof(sd_capacity), "Unavailable");
         return;
     }
-    snprintf(sd_capacity, sizeof(sd_capacity), "%lu / %lu MiB",
-        (unsigned long)(free_bytes / (1024u * 1024u)),
-        (unsigned long)(total_bytes / (1024u * 1024u)));
+    char free_capacity[16];
+    char total_capacity[16];
+    filesystem_format_capacity(free_capacity, sizeof(free_capacity), free_bytes);
+    filesystem_format_capacity(total_capacity, sizeof(total_capacity), total_bytes);
+    snprintf(sd_capacity, sizeof(sd_capacity), "%s / %s", free_capacity, total_capacity);
 }
 
 static void process (menu_t *menu) {

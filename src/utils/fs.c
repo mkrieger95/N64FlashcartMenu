@@ -66,6 +66,36 @@ bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes) {
     return true;
 }
 
+void filesystem_format_capacity(char *buffer, size_t size, uint64_t bytes) {
+    static const char *const units[] = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
+    uint64_t divisor = 1;
+    size_t unit = 0;
+    const size_t last_unit = sizeof(units) / sizeof(units[0]) - 1;
+    while (unit < last_unit && bytes / divisor >= 1000) {
+        divisor *= 1000;
+        unit++;
+    }
+
+    if (unit == 0) {
+        snprintf(buffer, size, "%u B", (unsigned)bytes);
+        return;
+    }
+
+    /* Round using integer arithmetic; the largest divisor is 10^18, so
+       scaling its remainder by ten and adding half cannot overflow. */
+    unsigned whole = (unsigned)(bytes / divisor);
+    unsigned tenths = (unsigned)(((bytes % divisor) * 10 + divisor / 2) / divisor);
+    if (tenths == 10) {
+        whole++;
+        tenths = 0;
+    }
+    if (whole == 1000 && unit < last_unit) {
+        whole = 1;
+        unit++;
+    }
+    snprintf(buffer, size, "%u.%u %s", whole, tenths, units[unit]);
+}
+
 /**
  * @brief Get the basename of a path.
  *
