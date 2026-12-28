@@ -3,6 +3,10 @@
 
 #include "../cart_load.h"
 #include "../sound.h"
+#include "../shadow_cpak.h"
+#include "utils/hardware_info.h"
+#include <cpak.h>
+#include <vi.h>
 #include "utils/fs.h"
 #include "views.h"
 #include "info_tabs.h"
@@ -14,12 +18,21 @@
 #define COLUMN_WIDTH        ((DASHBOARD_WIDTH - COLUMN_GAP) / 2)
 #define RIGHT_X             (DASHBOARD_X + COLUMN_WIDTH + COLUMN_GAP)
 #define TOP_Y               (VISIBLE_AREA_Y0 + TAB_HEIGHT + BORDER_THICKNESS + 10)
-#define LOWER_Y             (TOP_Y + 154)
+#define LOWER_Y             (TOP_Y + 174)
 #define ROW_HEIGHT          20
+
+typedef enum { PAK_NOT_READ, PAK_UNAVAILABLE, PAK_READY } pak_state_t;
+static struct {
+    pak_state_t state;
+    hardware_pak_usage_t usage;
+} paks[JOYPAD_PORT_COUNT];
+static char report_status[96];
 
 static struct {
     const char *platform;
     const char *region;
+    const char *scan;
+    bool sd;
     const char *expansion;
     const char *cart;
     const char *usb;
@@ -49,10 +62,19 @@ static const char *format_accessory (joypad_accessory_type_t accessory) {
     }
 }
 
+static bool matches_timing (const vi_timing_preset_t *timing) {
+    return vi_read(VI_H_TOTAL) == timing->vi_h_total &&
+        vi_read(VI_H_TOTAL_LEAP) == timing->vi_h_total_leap &&
+        (vi_read(VI_V_TOTAL) & ~1u) == (timing->vi_v_total & ~1u) &&
+        vi_read(VI_BURST) == timing->vi_burst &&
+        vi_read(VI_V_BURST) == timing->vi_v_burst;
+}
+
 static const char *format_console_region (void) {
     switch (get_tv_type()) {
         case TV_NTSC: return "NTSC";
-        case TV_PAL: return "PAL";
+        case TV_PAL: return matches_timing(&VI_TIMING_PAL60) ? "PAL (PAL60)" :
+            matches_timing(&VI_TIMING_PAL) ? "PAL" : "PAL (custom)";
         case TV_MPAL: return "MPAL";
         default: return "Unknown";
     }
@@ -68,11 +90,51 @@ static const char *format_rtc_source (rtc_source_t source) {
     }
 }
 
-/* Collect slow hardware / filesystem queries only on entry or explicit refresh. */
+static bool read_pak (void *context, uint16_t address, void *data, size_t size) {
+    joypad_port_t port = *(joypad_port_t *)context;
+    return cpak_read(port, 0, address, data, size) == (int)size;
+}
+
+static bool has_pak (joypad_port_t port) {
+    return joypad_get_style(port) == JOYPAD_STYLE_N64 &&
+        joypad_get_accessory_type(port) == JOYPAD_ACCESSORY_TYPE_CONTROLLER_PAK;
+}
+
+static const char *controller_name (joypad_style_t style) {
+    switch (style) {
+        case JOYPAD_STYLE_NONE: return "Disconnected";
+        case JOYPAD_STYLE_N64: return "N64";
+        case JOYPAD_STYLE_GCN: return "GameCube";
+        case JOYPAD_STYLE_MOUSE: return "Mouse";
+        default: return "Unknown";
+    }
+}
+
+static void format_controller (joypad_port_t port, char *line, size_t size) {
+    joypad_style_t style = joypad_get_style(port);
+    if (style == JOYPAD_STYLE_N64)
+        snprintf(line, size, "P%d: %s / %s", port + 1, controller_name(style),
+            format_accessory(joypad_get_accessory_type(port)));
+    else
+        snprintf(line, size, "P%d: %s", port + 1, controller_name(style));
+}
+
+static void format_pak (joypad_port_t port, char *line, size_t size) {
+    hardware_pak_usage_t *usage = &paks[port].usage;
+    if (paks[port].state == PAK_READY)
+        snprintf(line, size, "%u/%u pg free | %u/%u notes", usage->free_pages,
+            usage->total_pages, usage->used_notes, usage->total_notes);
+    else
+        snprintf(line, size, "%s", paks[port].state == PAK_UNAVAILABLE ?
+            "Usage unavailable" : "A: Refresh Pak usage");
+}
+
+/* Collect slow hardware / filesystem queries only on entry, refresh or export. */
 static void refresh (menu_t *menu) {
     bool ique = sys_bbplayer();
     hardware.platform = ique ? "iQue Player" : "Nintendo 64";
     hardware.region = format_console_region();
+    hardware.scan = vi_read(VI_CTRL) & VI_CTRL_SERRATE ? "Interlaced" : "Progressive";
     unsigned memory_kib = get_memory_size() / 1024u;
     if (memory_kib % 1024u == 0) {
         snprintf(hardware.memory, sizeof(hardware.memory), "%u MiB", memory_kib / 1024u);
@@ -107,6 +169,7 @@ static void refresh (menu_t *menu) {
     }
 
     bool sd = menu->storage_prefix && strcmp(menu->storage_prefix, "sd:/") == 0;
+    hardware.sd = sd;
     hardware.storage = sd ? "SD card" : ique ? "iQue internal" : "No SD mount";
     hardware.storage_available = sd && filesystem_get_info(&hardware.fs);
     if (hardware.storage_available) {
@@ -115,9 +178,82 @@ static void refresh (menu_t *menu) {
             hardware.fs.total_bytes - hardware.fs.free_bytes);
         filesystem_format_capacity(hardware.free_capacity, sizeof(hardware.free_capacity), hardware.fs.free_bytes);
     }
+    bool recovery = menu->storage_prefix && shadow_cpak_recovery_pending(menu->storage_prefix);
+    JOYPAD_PORT_FOREACH (port) {
+        paks[port].state = PAK_NOT_READ;
+        if (has_pak(port))
+            paks[port].state = !recovery && hardware_pak_usage(read_pak, &port, &paks[port].usage) ?
+                PAK_READY : PAK_UNAVAILABLE;
+    }
+}
+
+static void export_report (menu_t *menu) {
+    refresh(menu);
+    if (!hardware.sd) {
+        snprintf(report_status, sizeof(report_status), "No SD card available.");
+        return;
+    }
+    if (directory_create("sd:/menu")) {
+        snprintf(report_status, sizeof(report_status), "Could not open SD menu directory.");
+        return;
+    }
+    char report[2048], storage[256], controllers[512] = "";
+    sys_version_t sdk = {0};
+    bool sdk_available = sys_get_version(&sdk);
+    if (hardware.storage_available) {
+        snprintf(storage, sizeof(storage),
+            "Filesystem: %s\nTotal: %llu bytes (%s)\nUsed: %llu bytes (%s)\n"
+            "Free: %llu bytes (%s)\nUsage: %u%% used\n",
+            hardware.fs.type, (unsigned long long)hardware.fs.total_bytes, hardware.total_capacity,
+            (unsigned long long)(hardware.fs.total_bytes - hardware.fs.free_bytes), hardware.used_capacity,
+            (unsigned long long)hardware.fs.free_bytes, hardware.free_capacity,
+            hardware_usage_percent(hardware.fs.total_bytes - hardware.fs.free_bytes, hardware.fs.total_bytes));
+    } else {
+        snprintf(storage, sizeof(storage), "Capacity unavailable\n");
+    }
+    size_t offset = 0;
+    JOYPAD_PORT_FOREACH (port) {
+        char line[64], pak[64] = "";
+        format_controller(port, line, sizeof(line));
+        if (has_pak(port)) format_pak(port, pak, sizeof(pak));
+        int n = snprintf(controllers + offset, sizeof(controllers) - offset, "%s%s%s\n",
+            line, *pak ? " - " : "", pak);
+        if (n < 0 || (size_t)n >= sizeof(controllers) - offset) {
+            snprintf(report_status, sizeof(report_status), "Could not format report.");
+            return;
+        }
+        offset += n;
+    }
+    int n = snprintf(report, sizeof(report),
+        "N64FlashcartMenu hardware information\nMenu: %s\nBuild: %s\n"
+        "SDK: %s%s (%s, %s)\n\n"
+        "[Console]\nPlatform: %s\nTV standard: %s\nRDRAM: %s\nExpansion Pak: %s\n"
+        "Framebuffer and refresh: %s\nScan: %s\n64DD: %s\n\n"
+        "[Flashcart and clock]\nModel: %s\nFirmware: %s\nUSB debug: %s\n"
+        "RTC: %s\nClock (UTC): %s\n\n[Storage]\nDevice: %s\n%s\n[Controllers]\n%s",
+        view_credits_menu_version(), view_credits_build_timestamp(),
+        sdk_available ? sdk.branch : "Unknown", sdk.dirty ? "*" : "", sdk.commit_date, sdk.hash,
+        hardware.platform, hardware.region, hardware.memory, hardware.expansion,
+        hardware.video, hardware.scan, hardware.disk, hardware.cart, hardware.firmware,
+        hardware.usb, hardware.rtc, hardware.clock, hardware.storage, storage, controllers);
+    char path[64];
+    if (n >= 0 && (size_t)n < sizeof(report) &&
+        hardware_report_write("sd:/menu", report, path, sizeof(path))) {
+        snprintf(report_status, sizeof(report_status), "Report saved:\n%s", path);
+    } else {
+        snprintf(report_status, sizeof(report_status), "Could not save report to SD card.");
+    }
 }
 
 static void process (menu_t *menu) {
+    if (report_status[0]) {
+        if (menu->actions.enter || menu->actions.back) {
+            report_status[0] = '\0';
+            sound_play_effect(SFX_SETTING);
+        }
+        return;
+    }
+
     if (menu->actions.go_left) {
         sound_play_effect(SFX_SETTING);
         menu->next_mode = MENU_MODE_FLASHCART;
@@ -130,6 +266,9 @@ static void process (menu_t *menu) {
     } else if (menu->actions.enter) {
         sound_play_effect(SFX_SETTING);
         refresh(menu);
+    } else if (menu->actions.options) {
+        sound_play_effect(SFX_SETTING);
+        export_report(menu);
     }
 }
 
@@ -155,7 +294,10 @@ static void draw_storage_usage (uint64_t used, uint64_t total) {
     /* Capacity has been validated by filesystem_get_info. */
     float progress = (float)used / (float)total;
     int fill_width = (int)(progress * (width - 2));
-    unsigned used_percent = (unsigned)(progress * 100.0f + 0.5f);
+    unsigned used_percent = hardware_usage_percent(used, total);
+    hardware_usage_level_t level = hardware_usage_level(used_percent);
+    color_t fill = level == HARDWARE_USAGE_CRITICAL ? RGBA32(0xE5, 0x45, 0x45, 0xFF) :
+        level == HARDWARE_USAGE_WARNING ? RGBA32(0xDB, 0xA5, 0x2A, 0xFF) : PROGRESSBAR_DONE_COLOR;
 
     /* Draw the border and unfilled track even when the volume is empty. */
     ui_components_box_draw(x, y, x + width, y + height, SCROLLBAR_POSITION_COLOR);
@@ -163,7 +305,7 @@ static void draw_storage_usage (uint64_t used, uint64_t total) {
         TAB_INACTIVE_BACKGROUND_COLOR);
     if (fill_width > 0) {
         ui_components_box_draw(x + 1, y + 1, x + 1 + fill_width, y + height - 1,
-            PROGRESSBAR_DONE_COLOR);
+            fill);
     }
 
     rdpq_text_printf(&(rdpq_textparms_t) {
@@ -193,8 +335,9 @@ static void draw (menu_t *menu, surface_t *d) {
     draw_line(DASHBOARD_X, TOP_Y + 45, STL_DEFAULT, "TV standard: ", hardware.region);
     draw_line(DASHBOARD_X, TOP_Y + 65, STL_DEFAULT, "RDRAM: ", hardware.memory);
     draw_line(DASHBOARD_X, TOP_Y + 85, STL_DEFAULT, "Expansion Pak: ", hardware.expansion);
-    draw_line(DASHBOARD_X, TOP_Y + 105, STL_DEFAULT, "Display: ", hardware.video);
-    draw_line(DASHBOARD_X, TOP_Y + 125, STL_DEFAULT, "64DD: ", hardware.disk);
+    draw_line(DASHBOARD_X, TOP_Y + 105, STL_DEFAULT, "FB: ", hardware.video);
+    draw_line(DASHBOARD_X, TOP_Y + 125, STL_DEFAULT, "Scan: ", hardware.scan);
+    draw_line(DASHBOARD_X, TOP_Y + 145, STL_DEFAULT, "64DD: ", hardware.disk);
 
     draw_heading(RIGHT_X, TOP_Y, "FLASHCART & CLOCK");
     draw_line(RIGHT_X, TOP_Y + 25, STL_DEFAULT, "", hardware.cart);
@@ -222,32 +365,29 @@ static void draw (menu_t *menu, surface_t *d) {
     JOYPAD_PORT_FOREACH (port) {
         char line[64];
         joypad_style_t style = joypad_get_style(port);
-        const char *controller;
-        switch (style) {
-            case JOYPAD_STYLE_NONE: controller = "Disconnected"; break;
-            case JOYPAD_STYLE_N64: controller = "N64"; break;
-            case JOYPAD_STYLE_GCN: controller = "GameCube"; break;
-            case JOYPAD_STYLE_MOUSE: controller = "Mouse"; break;
-            default: controller = "Unknown"; break;
-        }
-        if (style == JOYPAD_STYLE_N64) {
-            snprintf(line, sizeof(line), "P%d: %s / %s", port + 1, controller,
-                format_accessory(joypad_get_accessory_type(port)));
+        format_controller(port, line, sizeof(line));
+        int y = LOWER_Y + 25 + port * 34;
+        draw_line(RIGHT_X, y, style == JOYPAD_STYLE_NONE ? STL_GRAY : STL_DEFAULT, line, "");
+        if (has_pak(port)) {
+            format_pak(port, line, sizeof(line));
+            draw_line(RIGHT_X, y + 17, STL_GRAY, "  ", line);
         } else {
-            snprintf(line, sizeof(line), "P%d: %s", port + 1, controller);
+            paks[port].state = PAK_NOT_READ;
         }
-        draw_line(RIGHT_X, LOWER_Y + 25 + port * ROW_HEIGHT,
-            style == JOYPAD_STYLE_NONE ? STL_GRAY : STL_DEFAULT, line, "");
     }
 
     ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP, "\nB: Exit");
     ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_TOP, "\n◀ Tabs ▶");
-    ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_RIGHT, VALIGN_TOP, "\nA: Refresh");
+    ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_RIGHT, VALIGN_TOP, hardware.sd ? "A: Refresh\nR: Export" : "\nA: Refresh");
+
+    if (report_status[0])
+        ui_components_messagebox_draw("%s\n\nA/B: Close", report_status);
 
     rdpq_detach_show();
 }
 
 void view_system_info_init (menu_t *menu) {
+    report_status[0] = '\0';
     refresh(menu);
 }
 

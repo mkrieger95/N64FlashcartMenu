@@ -64,3 +64,25 @@ $(FS_INFO_TEST): $(FS_INFO_DEPS)
 $(FS_INFO_SANITIZE): $(FS_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -Wno-sign-compare -O1 $(SANITIZE_FLAGS) tests/filesystem_info_test.c src/utils/fs.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+HARDWARE_INFO_TEST := $(HOST_BUILD_DIR)/hardware_info_test
+HARDWARE_INFO_SANITIZE := $(HOST_BUILD_DIR)/hardware_info_test_sanitize
+HARDWARE_INFO_DEPS := tests/hardware_info_test.c src/utils/hardware_info.c src/utils/hardware_info.h src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-hardware-info test-hardware-info-sanitize
+test: test-hardware-info
+test-sanitize: test-hardware-info-sanitize
+
+test-hardware-info: $(HARDWARE_INFO_TEST)
+	$(HARDWARE_INFO_TEST)
+
+test-hardware-info-sanitize: $(HARDWARE_INFO_SANITIZE)
+	$(HARDWARE_INFO_SANITIZE)
+
+$(HARDWARE_INFO_TEST): $(HARDWARE_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/hardware_info_test.c src/utils/hardware_info.c $(LDFLAGS) -o $@
+
+$(HARDWARE_INFO_SANITIZE): $(HARDWARE_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/hardware_info_test.c src/utils/hardware_info.c $(LDFLAGS) -o $@
