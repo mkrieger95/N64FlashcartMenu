@@ -41,3 +41,25 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+ROM_REGION_TEST := $(HOST_BUILD_DIR)/rom_region_test
+ROM_REGION_DEPS := tests/rom_region_test.c src/menu/rom_region.c src/menu/rom_region.h \
+	src/menu/rom_info.h src/menu/path.h tests/Makefile
+
+.PHONY: test-rom-region test-rom-region-sanitize
+test: test-rom-region
+test-sanitize: test-rom-region-sanitize
+
+test-rom-region: $(ROM_REGION_TEST)
+	$(ROM_REGION_TEST)
+
+test-rom-region-sanitize: $(ROM_REGION_TEST)_sanitize
+	$(ROM_REGION_TEST)_sanitize
+
+$(ROM_REGION_TEST): $(ROM_REGION_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/rom_region_test.c src/menu/rom_region.c $(LDFLAGS) -o $@
+
+$(ROM_REGION_TEST)_sanitize: $(ROM_REGION_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_region_test.c src/menu/rom_region.c $(LDFLAGS) -o $@

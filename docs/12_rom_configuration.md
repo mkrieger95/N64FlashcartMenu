@@ -10,6 +10,14 @@ The N64FlashcartMenu allows overriding the ROM's database through the Rom Info m
 > [!TIP]
 > Some old ROM hacks may have adjusted the ROM code to manipulate the expected CIC and save type in order to allow compatibility with more available chips (usually 6102) as was used on flashcarts prior to 2018. If it does, you may need to override the internal database using the override settings.
 
+### Destination market and TV standard
+
+The ROM Info screen displays a destination-market flag and label beneath the ROM title, based on the ROM header's destination code. This is independent of the **TV standard** (NTSC, PAL or MPAL), which reflects the effective configured video standard, including any manual override.
+
+The flags are conventional indicators for the declared market, not a verified country of manufacture or release. For example, North America uses the US flag, and the basic European market code (P) uses the European flag but can also appear on releases outside Europe. Market codes for Scandinavia, Gateway/LodgeNet and unknown or unspecified markets use a neutral globe instead of guessing a country. A ROM declaring region-free support uses a separate region-free globe.
+
+The flags are embedded in the menu at build time and do not require extra SD-card files or a checksum database.
+
 ### Homebrew Header
 The N64FlashcartMenu fully supports the [homebrew header](https://n64brew.dev/wiki/ROM_Header#Advanced_Homebrew_ROM_Header)
 ROM's that use this do not need to be in the internal database and are automatically setup using its suggested settings.
@@ -39,12 +47,12 @@ Games that have been programmed to include an internal save system might use var
 
 For more detailed information regarding the various saving methods, please visit [micro-64.com's game save database](http://micro-64.com/database/gamesave.shtml)
 
-#### TV Region type
+#### TV standard
 All ROMs are generally programmed to work with a single type of television output setting, whether it's NTSC, PAL or MPAL or their multiple variants.
 
 ![Manual tvtype options menu](./images/manual-tvtype-options.png "Manual tvtype options menu")
 
-Forcing the region may allow the ROM work on your display, however:
+Forcing the TV standard may allow the ROM to work on your display, however:
 
 1. Be aware that not every CRT from the 1990s and 2000s is compatible with both NTSC and PAL standards.
 2. Be aware that flat TVs from late 2010s-2020s might have other issues, such as when a game changes its internal resolution during gameplay (i.e. Resident Evil 2 with Expansion Pak).

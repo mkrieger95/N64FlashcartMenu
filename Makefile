@@ -69,6 +69,7 @@ SRCS = \
 	menu/path.c \
 	menu/png_decoder.c \
 	menu/rom_info.c \
+	menu/rom_region.c \
 	menu/rom_patches/common.c \
 	menu/rom_patches/ips.c \
 	menu/rom_patches/bps.c \
@@ -83,6 +84,7 @@ SRCS = \
 	menu/ui_components/common.c \
 	menu/ui_components/context_menu.c \
 	menu/ui_components/file_info.c \
+	menu/ui_components/region_indicator.c \
 	menu/ui_components/file_list.c \
 	menu/ui_components/tabs.c \
 	menu/usb_comm.c \
@@ -129,6 +131,10 @@ SOUNDS_WAV = \
 
 SOUNDS_XM ?=
 
+# Native-size, losslessly compressed ROM destination flag sprites.
+REGION_FLAGS := au br ca cn de es eu fr global it jp kr nl unknown us
+IMAGES += $(addprefix region-,$(addsuffix .png,$(REGION_FLAGS)))
+
 OBJS = $(addprefix $(BUILD_DIR)/, $(addsuffix .o,$(basename $(SRCS))))
 MINIZ_OBJS = $(filter $(BUILD_DIR)/libs/miniz/%.o,$(OBJS))
 SPNG_OBJS = $(filter $(BUILD_DIR)/libs/libspng/%.o,$(OBJS))
@@ -144,6 +150,7 @@ $(MINIZ_OBJS): N64_CFLAGS+=-Wno-unused-function -fcompare-debug-second
 $(SPNG_OBJS): N64_CFLAGS+=-DSPNG_USE_MINIZ -fcompare-debug-second
 $(FILESYSTEM_DIR)/menu/fonts/Firple-Bold.font64: MKFONT_FLAGS+=--compress 1 --outline 1 --size 15 --charset $(ASSETS_DIR)/fonts/charset.txt --ellipsis 2026,1
 $(FILESYSTEM_DIR)/menu/sounds/%.wav64: AUDIOCONV_FLAGS=--wav-compress 1
+$(FILESYSTEM_DIR)/menu/sprites/region-%.sprite: MKSPRITE_FLAGS+=--format RGBA16 --compress 1
 
 $(@info $(shell mkdir -p ./$(FILESYSTEM_DIR) &> /dev/null))
 

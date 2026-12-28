@@ -7,6 +7,7 @@
 #include "boot/boot.h"
 #include "utils/fs.h"
 #include "../ui_components/constants.h"
+#include "../ui_components/region_indicator.h"
 #include "views.h"
 #include <string.h>
 
@@ -20,6 +21,7 @@ static component_boxart_t *boxart;
 static component_boxart_t *pending_boxart;
 static bool boxart_sd_fallback_attempted = false;
 static char *rom_filename = NULL;
+static component_region_indicator_t region_indicator;
 
 static int16_t current_metadata_image_index = 0;
 static const file_image_type_t metadata_image_types[] = {
@@ -355,12 +357,12 @@ static const char *format_rom_save_type (rom_save_type_t save_type, bool support
     }
 }
 
-static const char *format_rom_tv_type (rom_tv_type_t tv_type, bool region_free) {
+static const char *format_rom_tv_type (rom_tv_type_t tv_type) {
     switch (tv_type) {
-        case ROM_TV_TYPE_PAL: return region_free ? "PAL (Region-free)" : "PAL";
-        case ROM_TV_TYPE_NTSC: return region_free ? "NTSC (Region-free)" : "NTSC";
-        case ROM_TV_TYPE_MPAL: return region_free ? "MPAL (Region-free)" : "MPAL";
-        default: return region_free ? "Global (Region-free)" : "Unknown";
+        case ROM_TV_TYPE_PAL: return "PAL";
+        case ROM_TV_TYPE_NTSC: return "NTSC";
+        case ROM_TV_TYPE_MPAL: return "MPAL";
+        default: return "Unknown";
     }
 }
 
@@ -944,29 +946,44 @@ static void draw (menu_t *menu, surface_t *d) {
 #endif
         ui_components_layout_draw();
 
-        ui_components_main_text_draw(
-            STL_DEFAULT,
-            ALIGN_CENTER, VALIGN_TOP,
-            "%s\n"
-            "%.20s\n",
-            rom_filename,
-            menu->load.rom_info.title
-        );
+        // Fixed one-line title rows keep long filenames from overlapping the
+        // native-resolution destination flag or the description.
+        const int text_x = VISIBLE_AREA_X0 + TEXT_MARGIN_HORIZONTAL;
+        const int text_y = VISIBLE_AREA_Y0 + TEXT_MARGIN_VERTICAL + TEXT_OFFSET_VERTICAL;
+        const int text_width = VISIBLE_AREA_WIDTH - 2 * TEXT_MARGIN_HORIZONTAL;
+        const int title_row_height = 20;
+        const int region_y = text_y + 2 * title_row_height;
+        const rdpq_textparms_t title_params = {
+            .style_id = STL_DEFAULT,
+            .width = text_width,
+            .height = title_row_height,
+            .align = ALIGN_CENTER,
+            .valign = VALIGN_TOP,
+            .wrap = WRAP_ELLIPSES,
+        };
+        char title[sizeof(menu->load.rom_info.title) + 1];
+        memcpy(title, menu->load.rom_info.title, sizeof(title) - 1);
+        title[sizeof(title) - 1] = '\0';
+        rdpq_text_print(&title_params, FNT_DEFAULT, text_x, text_y, rom_filename);
+        rdpq_text_print(&title_params, FNT_DEFAULT, text_x, text_y + title_row_height, title);
 
-        ui_components_main_text_draw(
-            STL_DEFAULT,
-            ALIGN_LEFT, VALIGN_TOP,
-            "\n\n\n\t%s\n",
-            format_rom_description(menu)
-            
-        );
+        ui_components_region_indicator_draw(&region_indicator, region_y);
+
+        rdpq_text_print(&(rdpq_textparms_t) {
+            .style_id = STL_DEFAULT,
+            .width = text_width,
+            .height = 88,
+            .align = ALIGN_LEFT,
+            .valign = VALIGN_TOP,
+            .wrap = WRAP_WORD,
+        }, FNT_DEFAULT, text_x, region_y + REGION_FLAG_HEIGHT + 8, format_rom_description(menu));
 
         ui_components_main_text_draw(
             STL_DEFAULT,
             ALIGN_LEFT, VALIGN_TOP,
             "\n\n\n\n\n\n\n\n\n\n\n"
             "Save type:\t\t%s\n"
-            "TV region:\t\t%s\n"
+            "TV standard:\t\t%s\n"
             "\n"
             "Expansion PAK:\t%s\n"
             "Rumble PAK:\t\t%s\n"
@@ -977,7 +994,7 @@ static void draw (menu_t *menu, surface_t *d) {
             ,
             
             format_rom_save_type(rom_info_get_save_type(&menu->load.rom_info), menu->load.rom_info.features.controller_pak),
-            format_rom_tv_type(rom_info_get_tv_type(&menu->load.rom_info), menu->load.rom_info.features.region_free),
+            format_rom_tv_type(rom_info_get_tv_type(&menu->load.rom_info)),
             format_rom_expansion_pak_info(menu->load.rom_info.features.expansion_pak),
             format_rom_pak_feature_info(menu->load.rom_info.features.rumble_pak),
             format_rom_pak_feature_info(menu->load.rom_info.features.transfer_pak),
@@ -1311,6 +1328,7 @@ static void reset_metadata_image_cache (void) {
 }
 
 static void deinit (void) {
+    ui_components_region_indicator_free(&region_indicator);
     ui_components_boxart_free(pending_boxart);
     pending_boxart = NULL;
     ui_components_boxart_free(boxart);
@@ -1321,6 +1339,7 @@ static void deinit (void) {
 
 
 void view_load_rom_init (menu_t *menu) {
+    ui_components_region_indicator_free(&region_indicator);
     // Must run unconditionally before any rom_info_free_meta()/rom_config_load() below:
     // metadata_image_names may hold borrowed pointers into the ROM metadata about to be
     // freed/replaced (e.g. on the Datel code editor return path, which skips deinit()).
@@ -1393,6 +1412,8 @@ void view_load_rom_init (menu_t *menu) {
 #ifdef FEATURE_AUTOLOAD_ROM_ENABLED
     if (!menu->settings.rom_autoload_enabled) {
 #endif
+        ui_components_region_indicator_init(&region_indicator, rom_region_get(
+            menu->load.rom_info.destination_code, menu->load.rom_info.features.region_free));
         current_metadata_image_index = 0;
         scan_metadata_images(menu);
         if (metadata_image_count > 0 && metadata_image_available[0] && metadata_image_embedded[0]) {
