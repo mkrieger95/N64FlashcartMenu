@@ -55,6 +55,7 @@ SRCS = \
 	libs/tjpgd/tjpgd.c \
 	menu/ini_parser.c \
 	menu/actions.c \
+	menu/browser_scroll.c \
 	menu/shadow_cpak.c \
 	menu/audio_player.c \
 	menu/bookkeeping.c \

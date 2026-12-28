@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../ui_components.h"
+#include "../browser_scroll.h"
 #include "../fonts.h"
 #include "constants.h"
 
@@ -123,18 +124,27 @@ static int format_file_size(char *buffer, int64_t size) {
  * @param show_size Whether to draw the size column.
  * @param column_header Optional column labels drawn above the scrolling entries.
  * @param empty_message Optional message to draw when the list is empty.
+ * @param first_visible Explicit viewport start, or -1 for centered scrolling.
  */
-void ui_components_file_list_draw(
+void ui_components_file_list_draw_at(
     entry_t *list,
     int entries,
     int selected,
     int visible_items,
     bool show_size,
     const char *column_header,
-    const char *empty_message
+    const char *empty_message,
+    int first_visible
 ) {
-    int starting_position = 0;
+    bool edge = first_visible >= 0;
+    int starting_position = browser_scroll_first_visible(first_visible, selected, entries, visible_items, edge);
     bool show_scrollbar = entries > visible_items;
+    // Existing scrollbar takes selection position / (entries - 1). Map the
+    // viewport start onto that range in edge mode so the thumb only moves
+    // when the list itself scrolls.
+    int scrollbar_position = show_scrollbar && edge
+        ? (int) ((int64_t) starting_position * (entries - 1) / (entries - visible_items))
+        : selected;
     int header_height = column_header ? TAB_HEIGHT : 0;
     int name_x = VISIBLE_AREA_X0 + TEXT_MARGIN_HORIZONTAL;
     int header_y = VISIBLE_AREA_Y0 + TEXT_MARGIN_VERTICAL + TAB_HEIGHT + TEXT_OFFSET_VERTICAL;
@@ -159,13 +169,6 @@ void ui_components_file_list_draw(
         file_list_ticker_widths_valid = false;
     }
 
-    if (entries > visible_items && selected >= (visible_items / 2)) {
-        starting_position = selected - (visible_items / 2);
-        if (starting_position >= entries - visible_items) {
-            starting_position = entries - visible_items;
-        }
-    }
-
     if (column_header) {
         rdpq_text_print(
             &(rdpq_textparms_t) {
@@ -185,13 +188,13 @@ void ui_components_file_list_draw(
                 LIST_SCROLLBAR_Y + header_height,
                 LIST_SCROLLBAR_WIDTH,
                 LIST_SCROLLBAR_HEIGHT - header_height,
-                selected,
+                scrollbar_position,
                 entries,
                 visible_items
             );
         }
     } else if (show_scrollbar) {
-        ui_components_list_scrollbar_draw(selected, entries, visible_items);
+        ui_components_list_scrollbar_draw(scrollbar_position, entries, visible_items);
     }
 
     if (entries == 0) {
@@ -304,13 +307,15 @@ void ui_components_file_list_draw(
         int highlight_height = (layout->bbox.y1 - layout->bbox.y0) / layout->nlines;
         int highlight_y = name_y + ((selected - starting_position) * highlight_height);
 
-        ui_components_box_draw(
-            FILE_LIST_HIGHLIGHT_X,
-            highlight_y,
-            FILE_LIST_HIGHLIGHT_X + VISIBLE_AREA_WIDTH - (show_scrollbar ? LIST_SCROLLBAR_WIDTH : 0),
-            highlight_y + highlight_height,
-            FILE_LIST_HIGHLIGHT_COLOR
-        );
+        if (selected >= starting_position && selected < starting_position + visible_entries) {
+            ui_components_box_draw(
+                FILE_LIST_HIGHLIGHT_X,
+                highlight_y,
+                FILE_LIST_HIGHLIGHT_X + VISIBLE_AREA_WIDTH - (show_scrollbar ? LIST_SCROLLBAR_WIDTH : 0),
+                highlight_y + highlight_height,
+                FILE_LIST_HIGHLIGHT_COLOR
+            );
+        }
 
         rdpq_paragraph_render(
             layout,
@@ -441,4 +446,12 @@ void ui_components_file_list_draw(
             rdpq_paragraph_free(layout);
         }
     }
+}
+
+void ui_components_file_list_draw(
+    entry_t *list, int entries, int selected, int visible_items, bool show_size,
+    const char *column_header, const char *empty_message
+) {
+    ui_components_file_list_draw_at(list, entries, selected, visible_items,
+        show_size, column_header, empty_message, -1);
 }

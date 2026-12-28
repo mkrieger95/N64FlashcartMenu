@@ -257,6 +257,18 @@ void ui_components_file_list_draw(
     const char *empty_message
 );
 
+/** Draw a file list at an explicit viewport start; -1 preserves centered mode. */
+void ui_components_file_list_draw_at(
+    entry_t *list,
+    int entries,
+    int selected,
+    int visible_items,
+    bool show_size,
+    const char *column_header,
+    const char *empty_message,
+    int first_visible
+);
+
 /**
  * @brief Free file list component cached resources.
  */

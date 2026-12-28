@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "../browser_scroll.h"
 #include "../cart_load.h"
 #include "../fonts.h"
 #include "../ui_components/constants.h"
@@ -189,6 +190,7 @@ static void browser_list_free (menu_t *menu) {
     menu->browser.entries = 0;
     menu->browser.entry = NULL;
     menu->browser.selected = -1;
+    menu->browser.first_visible = 0;
 }
 
 static bool browser_list_reserve(menu_t *menu, int32_t required) {
@@ -408,12 +410,14 @@ static bool load_directory (menu_t *menu) {
 
 static bool reload_directory (menu_t *menu) {
     int selected = menu->browser.selected;
+    int first_visible = menu->browser.first_visible;
 
     if (load_directory(menu)) {
         return true;
     }
 
     menu->browser.selected = selected;
+    menu->browser.first_visible = first_visible;
     if (menu->browser.selected >= menu->browser.entries) {
         menu->browser.selected = menu->browser.entries - 1;
     }
@@ -569,32 +573,16 @@ static void process (menu_t *menu) {
         return;
     }
 
-    int scroll_speed = menu->actions.go_fast ? 10 : 1;
-
     if (menu->browser.entries > 1) {
-        if (menu->actions.go_up) {
-            menu->browser.selected -= scroll_speed;
-            if (menu->settings.wrap_file_list_scrolling) {
-                // Wrap around to end if we go past the beginning
-                menu->browser.selected = (menu->browser.selected % menu->browser.entries + menu->browser.entries) % menu->browser.entries;
-            } else {
-                // Clamp to beginning
-                if (menu->browser.selected < 0) {
-                    menu->browser.selected = 0;
-                }
-            }
-            sound_play_effect(SFX_CURSOR);
-        } else if (menu->actions.go_down) {
-            menu->browser.selected += scroll_speed;
-            if (menu->settings.wrap_file_list_scrolling) {
-                // Wrap around to beginning if we go past the end
-                menu->browser.selected = menu->browser.selected % menu->browser.entries;
-            } else {
-                // Clamp to end
-                if (menu->browser.selected >= menu->browser.entries) {
-                    menu->browser.selected = menu->browser.entries - 1;
-                }
-            }
+        int direction = menu->actions.go_up ? -1 : (menu->actions.go_down ? 1 : 0);
+        if (direction) {
+            browser_scroll_t state = browser_scroll_move(
+                (browser_scroll_t) { menu->browser.selected, menu->browser.first_visible },
+                menu->browser.entries, LIST_ENTRIES, direction, menu->actions.go_fast,
+                menu->settings.edge_file_list_scrolling, menu->settings.wrap_file_list_scrolling
+            );
+            menu->browser.selected = state.selected;
+            menu->browser.first_visible = state.first_visible;
             sound_play_effect(SFX_CURSOR);
         }
         menu->browser.entry = &menu->browser.list[menu->browser.selected];
@@ -733,7 +721,16 @@ static void draw (menu_t *menu, surface_t *d) {
 
     ui_components_layout_draw_tabbed();
 
-    ui_components_file_list_draw(menu->browser.list, menu->browser.entries, menu->browser.selected, LIST_ENTRIES, true, NULL, NULL);
+    // Also reconcile selection changes outside input handling (directory reload,
+    // history navigation, returning from the music player, or setting changes).
+    menu->browser.first_visible = browser_scroll_first_visible(
+        menu->browser.first_visible, menu->browser.selected, menu->browser.entries,
+        LIST_ENTRIES, menu->settings.edge_file_list_scrolling
+    );
+    ui_components_file_list_draw_at(
+        menu->browser.list, menu->browser.entries, menu->browser.selected, LIST_ENTRIES,
+        true, NULL, NULL, menu->settings.edge_file_list_scrolling ? menu->browser.first_visible : -1
+    );
 
     const char *action = NULL;
 
