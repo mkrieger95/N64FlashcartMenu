@@ -62,6 +62,7 @@ SRCS = \
 	menu/datel_codes.c \
 	menu/disk_info.c \
 	menu/fonts.c \
+	menu/text_pages.c \
 	menu/hdmi.c \
 	menu/id3_parser.c \
 	menu/jpeg_decoder.c \

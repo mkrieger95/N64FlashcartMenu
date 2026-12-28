@@ -41,3 +41,22 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+TEXT_PAGES_DEPS := tests/text_pages_test.c src/menu/text_pages.c src/menu/text_pages.h src/libs/acutest/acutest.h tests/Makefile
+.PHONY: test-text-pages test-text-pages-sanitize
+test: test-text-pages
+test-sanitize: test-text-pages-sanitize
+
+test-text-pages: $(HOST_BUILD_DIR)/text_pages_test
+	$<
+
+test-text-pages-sanitize: $(HOST_BUILD_DIR)/text_pages_test_sanitize
+	$<
+
+$(HOST_BUILD_DIR)/text_pages_test: $(TEXT_PAGES_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/text_pages_test.c src/menu/text_pages.c $(LDFLAGS) -o $@
+
+$(HOST_BUILD_DIR)/text_pages_test_sanitize: $(TEXT_PAGES_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/text_pages_test.c src/menu/text_pages.c $(LDFLAGS) -o $@

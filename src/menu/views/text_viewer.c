@@ -6,137 +6,190 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <stdint.h>
 #include <sys/stat.h>
 
 #include "../ui_components/constants.h"
 #include "../fonts.h"
 #include "../sound.h"
+#include "../text_pages.h"
 #include "utils/utils.h"
 #include "views.h"
 
 #define MAX_FILE_SIZE KiB(128)
 
-/** @brief Text file structure */
+/* Reserve a gutter on every page, including a single-page document, so
+ * measuring and rendering never disagree about the wrapping width. */
+static const rdpq_textparms_t page_parms = {
+    .style_id = STL_DEFAULT,
+    .width = VISIBLE_AREA_WIDTH - 2 * TEXT_MARGIN_HORIZONTAL - LIST_SCROLLBAR_WIDTH,
+    .height = LAYOUT_ACTIONS_SEPARATOR_Y - OVERSCAN_HEIGHT - 2 * TEXT_MARGIN_VERTICAL,
+    .align = ALIGN_LEFT,
+    .valign = VALIGN_TOP,
+    .wrap = WRAP_CHAR,
+    .line_spacing = TEXT_LINE_SPACING_ADJUST,
+};
+
 typedef struct {
-    FILE *f; /**< File pointer */
-    char *contents; /**< File contents */
-    bool owns_contents; /**< True when this view allocated/owns contents and must free it */
-    size_t length; /**< File length */
-    int lines; /**< Number of lines */
-    int current_line; /**< Current line */
-    int offset; /**< Offset in the file */
-    bool vertical_scroll_possible; /**< Flag indicating if vertical scroll is possible */
+    FILE *f;
+    char *contents;
+    bool owns_contents;
+    size_t length;
+    size_t page;
+    size_t rows_per_page;
+    text_pages_t pages;
+    rdpq_paragraph_t *layout;
+    const rdpq_font_t *font;
+    float space_width;
 } text_file_t;
 
 static text_file_t *text;
 
-/**
- * @brief Perform vertical scroll in the text file.
- * 
- * @param lines Number of lines to scroll.
- */
-static void perform_vertical_scroll (int lines) {
-    if (!text->vertical_scroll_possible) {
-        return;
-    }
-
-    int direction = (lines < 0) ? -1 : 1;
-    int next_offset = text->offset;
-
-    for (int i = 0; i < abs(lines); i++) {
-        while (true) {
-            next_offset += direction;
-            if (next_offset <= 0) {
-                text->current_line = 0;
-                text->offset = 0;
-                return;
-            }
-            if (next_offset > text->length) {
-                return;
-            }
-            if (text->contents[next_offset - 1] == '\n') {
-                break;
-            }
-        }
-        text->current_line += direction;
-        text->offset = next_offset;
-    }
+static bool glyph_supported(uint32_t codepoint, void *ctx) {
+    text_file_t *file = ctx;
+    if (codepoint == ' ') return true;
+    rdpq_font_gmetrics_t metrics;
+    return rdpq_font_get_glyph_metrics(file->font, codepoint, &metrics) && metrics.x1 != 0;
 }
 
-/**
- * @brief Process user actions for the text viewer.
- * 
- * @param menu Pointer to the menu structure.
+/* Use native paragraph layout for every fit decision. The separate sentinel
+ * on the next row makes the layout nonempty even for whitespace-only input.
+ * It also avoids the pinned SDK's WRAP_WORD ellipsis-on-long-word behavior
+ * and its ambiguous consumed-byte count for newlines and multibyte text.
+ *
+ * Span input is literal: unlike paragraph_build's markup parser, arbitrary
+ * file contents ($, ^) can never switch fonts or styles or trigger assertions.
  */
-static void process (menu_t *menu) {
+static bool native_row_fits(const char *span, size_t length, void *ctx) {
+    text_file_t *file = ctx;
+    float whitespace = 0;
+    for (size_t i = 0; i < length; ++i) {
+        if (span[i] == ' ' || span[i] == '\t') {
+            whitespace += file->space_width + (span[i] == '\t' ? 32 : 0);
+            // SDK tests width on drawable glyphs, not spaces. Bound a long
+            // whitespace run before it can overflow its 12-bit coordinates.
+            if (whitespace > page_parms.width) return false;
+        } else {
+            whitespace = 0;
+        }
+    }
+
+    rdpq_textparms_t probe = page_parms;
+    probe.height = 1000; // enough for the sentinel; safely below SDK coordinate limits
+    probe.preserve_overlap = true;
+    rdpq_paragraph_builder_begin(&probe, FNT_DEFAULT, NULL);
+    rdpq_paragraph_builder_span(span, (int)length);
+    rdpq_paragraph_builder_newline();
+    rdpq_paragraph_builder_style(STL_GREEN); // sentinel, never rendered
+    rdpq_paragraph_builder_span("?", 1);
+    rdpq_paragraph_t *layout = rdpq_paragraph_builder_end();
+    bool fits = layout->nlines == 2 && layout->nchars > 0 &&
+        layout->chars[layout->nchars - 1].style_id == STL_GREEN;
+    rdpq_paragraph_free(layout);
+    return fits;
+}
+
+/* The same font, viewport and line spacing as the actual page. The renderer
+ * decides how many lines fit; file-list row count is unrelated. */
+static size_t native_rows_per_page(void) {
+    char probe[1024];
+    for (size_t i = 0; i < sizeof(probe); i += 2) {
+        probe[i] = '?';
+        probe[i + 1] = '\n';
+    }
+    int length = sizeof(probe);
+    rdpq_paragraph_t *layout = rdpq_paragraph_build(&page_parms, FNT_DEFAULT, probe, &length);
+    size_t rows = layout->nlines > 0 ? (size_t)layout->nlines : 0;
+    rdpq_paragraph_free(layout);
+    return rows;
+}
+
+/* Build only the selected page. All row boundaries must be collected before
+ * starting the paragraph builder (the SDK builder has global state). */
+static bool prepare_page(size_t page) {
+    text_row_t *rows = malloc(text->rows_per_page * sizeof(*rows));
+    if (!rows) return false;
+    size_t offset = text->pages.offsets[page];
+    size_t end = text->pages.offsets[page + 1];
+    size_t count = 0;
+    bool nonempty = false;
+    while (offset < end && count < text->rows_per_page) {
+        if (!text_pages_row(text->contents, text->length, offset, native_row_fits, text, &rows[count])) {
+            free(rows);
+            return false;
+        }
+        nonempty |= rows[count].length != 0;
+        offset = rows[count++].next;
+    }
+    if (offset != end) { free(rows); return false; }
+
+    rdpq_paragraph_t *layout = NULL;
+    // The pinned builder's empty-layout metrics are undefined. A blank page
+    // needs no paragraph at all; its page number and scrollbar still work.
+    if (nonempty) {
+        rdpq_paragraph_builder_begin(&page_parms, FNT_DEFAULT, NULL);
+        for (size_t i = 0; i < count; ++i) {
+            if (i) rdpq_paragraph_builder_newline();
+            if (rows[i].length)
+                rdpq_paragraph_builder_span(text->contents + rows[i].start, (int)rows[i].length);
+        }
+        layout = rdpq_paragraph_builder_end();
+    }
+    free(rows);
+    if (text->layout) rdpq_paragraph_free(text->layout);
+    text->layout = layout;
+    text->page = page;
+    return true;
+}
+
+static void process(menu_t *menu) {
     if (menu->actions.back) {
         sound_play_effect(SFX_EXIT);
         menu->next_mode = menu->text_viewer.return_mode;
     } else if (text) {
-        if (menu->actions.go_up) {
-            perform_vertical_scroll(menu->actions.go_fast ? -10 : -1);
-        } else if (menu->actions.go_down) {
-            perform_vertical_scroll(menu->actions.go_fast ? 10 : 1);
-        }
+        int delta = menu->actions.go_up ? -1 : menu->actions.go_down ? 1 : 0;
+        if (menu->actions.go_fast) delta *= 10;
+        size_t target = text_pages_move(text->page, text->pages.count, delta);
+        if (target != text->page && !prepare_page(target))
+            menu_show_error(menu, "Couldn't prepare text page");
     }
 }
 
-/**
- * @brief Draw the text viewer.
- * 
- * @param menu Pointer to the menu structure.
- * @param d Pointer to the display surface.
- */
-static void draw (menu_t *menu, surface_t *d) {
+static void draw(menu_t *menu, surface_t *d) {
+    (void)menu;
     rdpq_attach(d, NULL);
-
     ui_components_background_draw();
-
     ui_components_layout_draw();
-
-    ui_components_main_text_draw(
-        STL_DEFAULT,
-        ALIGN_LEFT, VALIGN_TOP,
-        "%s\n",
-        text->contents + text->offset
-    );
-
-    ui_components_actions_bar_text_draw(
-        STL_DEFAULT,
-        ALIGN_LEFT, VALIGN_TOP,
-        "B: Back"
-    );
-
-    if (text->vertical_scroll_possible) {
-        ui_components_scrollbar_draw(
-            LIST_SCROLLBAR_X, CONTENT_SCROLLBAR_Y, LIST_SCROLLBAR_WIDTH, CONTENT_SCROLLBAR_HEIGHT,
-            text->current_line, text->lines, LIST_ENTRIES
-        );
-
-        ui_components_actions_bar_text_draw(
-            STL_DEFAULT,
-            ALIGN_CENTER, VALIGN_TOP,
-            "▼/▲ Scroll"
-        );
+    if (text->layout) {
+        rdpq_paragraph_render(text->layout,
+            VISIBLE_AREA_X0 + TEXT_MARGIN_HORIZONTAL,
+            VISIBLE_AREA_Y0 + TEXT_MARGIN_VERTICAL + TEXT_OFFSET_VERTICAL);
     }
-
+    ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP, "B: Back");
+    if (text->pages.count > 1) {
+        unsigned top, height;
+        text_pages_scrollbar(text->page, text->pages.count, CONTENT_SCROLLBAR_HEIGHT, &top, &height);
+        ui_components_box_draw(LIST_SCROLLBAR_X, CONTENT_SCROLLBAR_Y,
+            VISIBLE_AREA_X1, CONTENT_SCROLLBAR_Y + CONTENT_SCROLLBAR_HEIGHT, SCROLLBAR_BG_COLOR);
+        ui_components_box_draw(LIST_SCROLLBAR_X, CONTENT_SCROLLBAR_Y + top,
+            VISIBLE_AREA_X1, CONTENT_SCROLLBAR_Y + top + height, SCROLLBAR_POSITION_COLOR);
+        ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_TOP,
+            "▼/▲ Page | C▼/▲ Fast");
+    }
+    ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_RIGHT, VALIGN_TOP,
+        "Page %u/%u", (unsigned)text->page + 1, (unsigned)text->pages.count);
     rdpq_detach_show();
 }
 
-/**
- * @brief Deinitialize the text viewer.
- */
-static void deinit (void) {
-    if (text) {
-        if (text->f) {
-            fclose(text->f);
-        }
-        if (text->contents && text->owns_contents) {
-            free(text->contents);
-        }
-        free(text);
-        text = NULL;
-    }
+static void deinit(void) {
+    if (!text) return;
+    if (text->f) fclose(text->f);
+    if (text->owns_contents) free(text->contents);
+    if (text->layout) rdpq_paragraph_free(text->layout);
+    text_pages_free(&text->pages);
+    free(text);
+    text = NULL;
 }
 
 /**
@@ -179,18 +232,17 @@ void view_text_viewer_init (menu_t *menu) {
             deinit();
             return menu_show_error(menu, "Couldn't get text file size");
         }
-        text->length = st.st_size;
-
-        if (text->length <= 0) {
+        if (st.st_size <= 0) {
             deinit();
             return menu_show_error(menu, "Text file is empty");
         }
 
-        if (text->length > MAX_FILE_SIZE) {
+        if (st.st_size > MAX_FILE_SIZE) {
             deinit();
             return menu_show_error(menu, "Text file is too big to be displayed");
         }
 
+        text->length = (size_t)st.st_size;
         if ((text->contents = malloc((text->length + 1) * sizeof(char))) == NULL) {
             deinit();
             return menu_show_error(menu, "Couldn't allocate memory for the text file contents");
@@ -203,21 +255,37 @@ void view_text_viewer_init (menu_t *menu) {
         }
         text->contents[text->length] = '\0';
 
-        if (fclose(text->f)) {
+        int close_result = fclose(text->f);
+        text->f = NULL;
+        if (close_result) {
             deinit();
             return menu_show_error(menu, "Couldn't close text file");
         }
-        text->f = NULL;
     }
 
-    text->lines = 1;
-    for (size_t i = 0; i < text->length; i++) {
-        if (text->contents[i] == '\n') {
-            text->lines += 1;
-        }
+    if (text->length > MAX_FILE_SIZE) {
+        deinit();
+        return menu_show_error(menu, "Text is too big to be displayed");
     }
-
-    text->vertical_scroll_possible = (text->lines > LIST_ENTRIES);
+    text->font = rdpq_text_get_font(FNT_DEFAULT);
+    rdpq_font_gmetrics_t metrics;
+    if (!text->font || !rdpq_font_get_glyph_metrics(text->font, '?', &metrics) || metrics.x1 == 0 || metrics.xadvance >= page_parms.width || metrics.y1 - metrics.y0 >= page_parms.height) {
+        deinit();
+        return menu_show_error(menu, "Text font is unavailable");
+    }
+    text->space_width = rdpq_font_get_glyph_metrics(text->font, ' ', &metrics) && metrics.xadvance > 0
+        ? metrics.xadvance : 1;
+    text->length = text_pages_normalize(text->contents, text->length, glyph_supported, text);
+    if (!text->length) {
+        deinit();
+        return menu_show_error(menu, "Text is empty");
+    }
+    text->rows_per_page = native_rows_per_page();
+    if (!text_pages_build(&text->pages, text->contents, text->length, text->rows_per_page, native_row_fits, text) ||
+        !prepare_page(0)) {
+        deinit();
+        return menu_show_error(menu, "Couldn't prepare text pages");
+    }
 }
 
 /**
@@ -227,6 +295,7 @@ void view_text_viewer_init (menu_t *menu) {
  * @param display Pointer to the display surface.
  */
 void view_text_viewer_display (menu_t *menu, surface_t *display) {
+    if (!text) return;
     process(menu);
 
     draw(menu, display);
