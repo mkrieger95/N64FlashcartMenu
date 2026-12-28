@@ -9,6 +9,7 @@
 #include <libspng/spng/spng.h>
 #include "png_decoder.h"
 #include "utils/fs.h"
+#include "utils/stream_file.h"
 
 /** @brief PNG File Information Structure. */
 typedef struct {
@@ -35,7 +36,7 @@ static png_decoder_t *decoder;
  */
 static void png_decoder_deinit (bool free_image) {
     if (decoder != NULL) {
-        if (decoder->f) fclose(decoder->f);
+        stream_file_close(&decoder->f);
         free(decoder->mem_buf);
         if (decoder->ctx != NULL) {
             spng_ctx_free(decoder->ctx);
@@ -177,7 +178,7 @@ static png_err_t png_decoder_start_file (char *path, int max_width, int max_heig
     decoder->callback = callback;
     decoder->callback_data = callback_data;
 
-    if ((decoder->f = fopen(path, "rb")) == NULL) {
+    if ((decoder->f = stream_file_open(path)) == NULL) {
         png_decoder_deinit(false);
         return PNG_ERR_NO_FILE;
     }

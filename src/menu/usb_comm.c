@@ -8,6 +8,7 @@
 //       Main use of these functions is to aid menu development
 //       (for example replace files on the SD card or reboot menu).
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 
 #include "sound.h"
 #include "usb_comm.h"
+#include "utils/stream_file.h"
 #include "utils/utils.h"
 #include "views/views.h"
 
@@ -46,19 +48,23 @@ typedef struct {
     void (*op) (menu_t *menu);
 } usb_comm_command_t;
 
+/** Remaining bytes in the current packet, never read into the next command. */
+static int packet_remaining;
+
 /**
  * @brief Get a character from the USB input.
  * 
  * @return int The character read, or -1 if no character is available.
  */
 static int usb_comm_get_char (void) {
-    char c;
+    unsigned char c;
 
-    if (USBHEADER_GETSIZE(usb_poll()) <= 0) {
+    if (packet_remaining <= 0) {
         return -1;
     }
 
     usb_read(&c, sizeof(c));
+    --packet_remaining;
 
     return (int) (c);
 }
@@ -69,29 +75,59 @@ static int usb_comm_get_char (void) {
  * @param string Buffer to store the string.
  * @param length Maximum length of the string.
  * @param end Character indicating the end of the string.
- * @return true if the string was read successfully, false otherwise.
+ * @return The terminator actually read (end or NUL), or -1 on error.
  */
-static bool usb_comm_read_string (char *string, int length, char end) {
+static int usb_comm_read_string (char *string, int length, char end) {
     for (int i = 0; i < length; i++) {
         int c = usb_comm_get_char();
-
-        if (c < 0) {
-            return true;
-        }
-
-        string[i] = (char) (c);
-
+        if (c < 0) return -1;
         if (c == '\0' || c == end) {
             string[i] = '\0';
-            break;
+            return c;
         }
-
-        if (i == (length - 1)) {
-            return true;
-        }
+        string[i] = (char) c;
     }
+    return -1;
+}
 
-    return false;
+/** Parse only unsigned decimal digits, checking overflow before arithmetic. */
+static bool parse_decimal (const char *text, uint64_t *value) {
+    uint64_t number = 0;
+    if (!*text) return false;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9') return false;
+        unsigned digit = *text - '0';
+        if (number > (UINT64_MAX - digit) / 10) return false;
+        number = number * 10 + digit;
+    }
+    *value = number;
+    return true;
+}
+
+static bool path_separator (char c) {
+    return c == '/' || c == '\\';
+}
+
+/** Require an unambiguous non-root FatFs target. Both slash styles and an
+ * optional numeric drive prefix are accepted. FatFs trims trailing spaces and
+ * dots and treats control characters as terminators; reject those aliases. */
+static bool valid_mutation_path (const char *path, bool allow_drive) {
+    if (allow_drive && path[0] >= '0' && path[0] <= '9' && path[1] == ':') {
+        path += 2;
+    }
+    bool has_component = false;
+    while (*path) {
+        while (path_separator(*path)) ++path;
+        if (!*path) break;
+        const char *start = path;
+        while (*path && !path_separator(*path)) {
+            unsigned char c = (unsigned char) *path++;
+            if (c < ' ' || c == 0x7f || c == ':') return false;
+        }
+        if (path == start || path[-1] == '.' || path[-1] == ' ') return false;
+        has_component = true;
+    }
+    return has_component;
 }
 
 /**
@@ -131,9 +167,11 @@ static void command_receive_file (menu_t *menu) {
     FILE *f;
     char buffer[256];
     uint8_t data[8192];
-    char length[8];
+    char length[24];
+    uint64_t declared;
 
-    if (usb_comm_read_string(buffer, sizeof(buffer), ' ')) {
+    if (usb_comm_read_string(buffer, sizeof(buffer), ' ') != ' ' ||
+        !valid_mutation_path(buffer, false)) {
         return usb_comm_send_error("Invalid path argument\n");
     }
 
@@ -141,8 +179,37 @@ static void command_receive_file (menu_t *menu) {
         return usb_comm_send_error("Invalid argument\n");
     }
 
-    if (usb_comm_read_string(length, sizeof(length), '@')) {
+    if (usb_comm_read_string(length, sizeof(length), '@') != '@' ||
+        !parse_decimal(length, &declared)) {
         return usb_comm_send_error("Invalid file length argument\n");
+    }
+
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
+        return usb_comm_send_error("Storage is busy streaming a file or archive\n");
+    }
+
+    if (declared > MAX_FILE_SIZE) {
+        return usb_comm_send_error("File size too big\n");
+    }
+
+    // usb_read() has no short-read result. Validate the complete declared
+    // payload and its terminator are present before opening/truncating storage.
+    int available = packet_remaining;
+    if ((uint64_t) available < declared + 1) {
+        return usb_comm_send_error("Incomplete file data\n");
+    }
+
+    // Inspect the terminal byte without allocating a file-sized buffer.
+    // 64Drive can re-poll hardware when the final byte is consumed, so don't
+    // consume the last byte early on that cart; validate it after the write.
+    if (usb_getcart() != CART_64DRIVE || (uint64_t) available > declared + 1) {
+        usb_skip((int) declared);
+        unsigned char terminator;
+        usb_read(&terminator, 1);
+        usb_rewind((int) declared + 1);
+        if (terminator != '\0') {
+            return usb_comm_send_error("Invalid token at the end of data stream\n");
+        }
     }
 
     path_t *path = path_init(menu->storage_prefix, buffer);
@@ -154,15 +221,12 @@ static void command_receive_file (menu_t *menu) {
     setbuf(f, NULL);
     path_free(path);
 
-    int remaining = atoi(length);
-
-    if (remaining > MAX_FILE_SIZE) {
-        return usb_comm_send_error("File size too big\n");
-    }
+    int remaining = (int) declared;
 
     while (remaining > 0) {
         int block_size = MIN(remaining, sizeof(data));
         usb_read(data, block_size);
+        packet_remaining -= block_size;
         if (fwrite(data, 1, block_size, f) != block_size) {
             fclose(f);
             return usb_comm_send_error("Couldn't write all required data to the file\n");
@@ -204,15 +268,8 @@ static void usb_comm_send_result (FRESULT result) {
  */
 static bool usb_comm_read_number (uint64_t *value) {
     char buffer[24];
-    char *end;
-
-    if (usb_comm_read_string(buffer, sizeof(buffer), ' ') || (buffer[0] == '\0')) {
-        return true;
-    }
-
-    *value = strtoull(buffer, &end, 10);
-
-    return (*end != '\0');
+    return usb_comm_read_string(buffer, sizeof(buffer), ' ') != ' ' ||
+           !parse_decimal(buffer, value);
 }
 
 /**
@@ -248,7 +305,7 @@ static void command_list_dir (menu_t *menu) {
     DIR dir;
     FILINFO info;
 
-    if (usb_comm_read_string(path, sizeof(path), '\0')) {
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0') {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
     usb_purge();
@@ -290,7 +347,7 @@ static void command_stat (menu_t *menu) {
     char data[sizeof(((FILINFO *) (NULL))->fname) + 64];
     FILINFO info;
 
-    if (usb_comm_read_string(path, sizeof(path), '\0')) {
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0') {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
     usb_purge();
@@ -317,10 +374,11 @@ static void command_send_file (menu_t *menu) {
     uint64_t remaining;
     FIL file;
 
-    if (usb_comm_read_number(&offset) || usb_comm_read_number(&remaining)) {
+    if (usb_comm_read_number(&offset) || usb_comm_read_number(&remaining) ||
+        offset > (uint64_t) ((FSIZE_t) -1)) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
-    if (usb_comm_read_string(path, sizeof(path), '\0')) {
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0') {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
     usb_purge();
@@ -367,29 +425,46 @@ static void command_put_file (menu_t *menu) {
     if (usb_comm_read_number(&offset)) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
-    if (usb_comm_read_string(path, sizeof(path), '\0')) {
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0' ||
+        !valid_mutation_path(path, true)) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    // FatFs does not prevent changes to an open file, thus no changes are permitted while an archive is open
-    if (menu->browser.archive) {
+    // FatFs does not reliably protect open files from mutation.
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 
     // The rest of the packet is the data. Offset 0 starts a new file, anything else continues one.
-    int remaining = USBHEADER_GETSIZE(usb_poll());
+    int remaining = packet_remaining;
+
+    uint64_t max_size = (uint64_t) ((FSIZE_t) -1);
+    if (offset > max_size || (uint64_t) remaining > max_size - offset) {
+        return usb_comm_send_result(FR_INVALID_PARAMETER);
+    }
 
     FRESULT result = f_open(&file, path, FA_WRITE | ((offset == 0) ? FA_CREATE_ALWAYS : FA_OPEN_EXISTING));
     if (result != FR_OK) {
         return usb_comm_send_result(result);
     }
 
-    result = f_lseek(&file, offset);
+    // Opening an existing file for writing is non-truncating, but f_lseek()
+    // may allocate clusters past EOF. Only permit in-file writes or appends.
+    if (offset > f_size(&file) ||
+        (file.obj.fs->fs_type != FS_EXFAT && offset + (uint64_t) remaining > UINT32_MAX)) {
+        result = FR_INVALID_PARAMETER;
+    } else {
+        result = f_lseek(&file, (FSIZE_t) offset);
+        if (result == FR_OK && f_tell(&file) != offset) {
+            result = FR_DENIED;
+        }
+    }
 
     while ((result == FR_OK) && (remaining > 0)) {
         UINT block_size = MIN(remaining, sizeof(data));
         UINT bytes_written;
         usb_read(data, block_size);
+        packet_remaining -= block_size;
         result = f_write(&file, data, block_size, &bytes_written);
         if ((result == FR_OK) && (bytes_written != block_size)) {
             result = FR_DENIED; // The card is full
@@ -412,7 +487,7 @@ static void command_put_file (menu_t *menu) {
 static void command_make_dir (menu_t *menu) {
     char path[MAX_PATH_LENGTH];
 
-    if (usb_comm_read_string(path, sizeof(path), '\0')) {
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0') {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
@@ -436,15 +511,22 @@ static FRESULT delete_tree (char *path, int depth) {
 
     FRESULT result = f_unlink(path);
 
-    // FR_DENIED: either a directory that is not empty, or a read-only entry
-    if ((result != FR_DENIED) || (depth >= MAX_DELETE_DEPTH) || (f_opendir(&dir, path) != FR_OK)) {
+    // FR_DENIED can also mean a read-only object. Never descend into a
+    // read-only directory or treat a protected regular file as a directory.
+    if (result != FR_DENIED || depth >= MAX_DELETE_DEPTH) return result;
+    if (f_stat(path, &info) != FR_OK || !(info.fattrib & AM_DIR) || (info.fattrib & AM_RDO)) {
         return result;
     }
+    result = f_opendir(&dir, path);
+    if (result != FR_OK) return result;
 
     size_t length = strlen(path);
 
     while (((result = f_readdir(&dir, &info)) == FR_OK) && (info.fname[0] != '\0')) {
-        if ((length + strlen(info.fname) + 2) > MAX_PATH_LENGTH) {
+        if (!strcmp(info.fname, ".") || !strcmp(info.fname, "..")) continue;
+        if (strchr(info.fname, '/') || strchr(info.fname, '\\') ||
+            !valid_mutation_path(info.fname, false) ||
+            (length + strlen(info.fname) + 2) > MAX_PATH_LENGTH) {
             result = FR_INVALID_NAME;
             break;
         }
@@ -457,8 +539,8 @@ static FRESULT delete_tree (char *path, int depth) {
         }
     }
 
-    f_closedir(&dir);
-
+    FRESULT close_result = f_closedir(&dir);
+    if (result == FR_OK) result = close_result;
     return (result == FR_OK) ? f_unlink(path) : result;
 }
 
@@ -472,12 +554,12 @@ static FRESULT delete_tree (char *path, int depth) {
 static void command_delete (menu_t *menu) {
     char path[MAX_PATH_LENGTH];
 
-    // An empty path and the root directory are not permitted
-    if (usb_comm_read_string(path, sizeof(path), '\0') || (path[strspn(path, "/")] == '\0')) {
+    // Reject root aliases and ambiguous components before recursive mutation.
+    if (usb_comm_read_string(path, sizeof(path), '\0') != '\0' || !valid_mutation_path(path, true)) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    if (menu->browser.archive) {
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 
@@ -499,12 +581,13 @@ static void command_rename (menu_t *menu) {
     char old_path[MAX_PATH_LENGTH];
     char new_path[MAX_PATH_LENGTH];
 
-    if (usb_comm_read_string(old_path, sizeof(old_path), '\0') ||
-        usb_comm_read_string(new_path, sizeof(new_path), '\0')) {
+    if (usb_comm_read_string(old_path, sizeof(old_path), '\0') != '\0' ||
+        usb_comm_read_string(new_path, sizeof(new_path), '\0') != '\0' ||
+        !valid_mutation_path(old_path, true) || !valid_mutation_path(new_path, true)) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    if (menu->browser.archive) {
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 
@@ -573,8 +656,9 @@ void usb_comm_poll (menu_t *menu) {
         return;
     }
 
-    if (USBHEADER_GETSIZE(header) > 0) {
-        if (usb_comm_read_string(request, sizeof(request), ' ')) {
+    packet_remaining = USBHEADER_GETSIZE(header);
+    if (packet_remaining > 0) {
+        if (usb_comm_read_string(request, sizeof(request), ' ') < 0) {
             usb_comm_send_error("Command id too long\n");
         } else {
             usb_comm_command_t *cmd = commands;

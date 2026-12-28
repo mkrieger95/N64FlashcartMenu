@@ -11,6 +11,7 @@
 #include "../ui_components.h"
 #include "constants.h"
 #include "utils/fs.h"
+#include "utils/stream_file.h"
 
 #define CACHE_METADATA_MAGIC    (0x424B4731)
 #define BACKGROUND_CACHE_READ_CHUNK (32 * 1024)
@@ -42,8 +43,7 @@ static component_background_t *background = NULL;
 
 static void background_cache_cancel(component_background_t *c) {
     if (c->cache_file) {
-        fclose(c->cache_file);
-        c->cache_file = NULL;
+        stream_file_close(&c->cache_file);
     }
     c->cache_bytes_read = 0;
 }
@@ -227,7 +227,7 @@ static void begin_cache_restore(component_background_t *c) {
         return;
     }
 
-    FILE *f = fopen(c->cache_location, "rb");
+    FILE *f = stream_file_open(c->cache_location);
     if (!f) {
         return;
     }
@@ -239,7 +239,7 @@ static void begin_cache_restore(component_background_t *c) {
             || metadata.width > c->decode_buffer.width
             || metadata.height > c->decode_buffer.height
             || metadata.size != metadata.width * metadata.height * 2) {
-        fclose(f);
+        stream_file_close(&f);
         return;
     }
 

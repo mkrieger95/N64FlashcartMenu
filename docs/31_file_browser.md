@@ -26,6 +26,7 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
    - Highlight the file or directory you want to operate on.
    - Press the `R` Button to open the operations menu.
    - Select the desired operation (delete, show properties, set as default, extract) and follow the on-screen prompts.
+   - Deletion is temporarily unavailable while a file is being streamed. Wait for image loading to finish and retry.
 
 3. **Viewing Settings menu**:
    - Press the `Z` Button to display the menu.
