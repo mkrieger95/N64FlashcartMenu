@@ -25,7 +25,7 @@ LIFECYCLE_DEPS := $(LIFECYCLE_SOURCE) tests/stubs/system.h tests/stubs/libdragon
 ADAPTER_TEST := $(HOST_BUILD_DIR)/ed64_pro_adapter_test
 ADAPTER_SANITIZE := $(HOST_BUILD_DIR)/ed64_pro_adapter_test_sanitize
 ADAPTER_DEPS := tests/ed64_pro/ed64_pro_adapter_test.c $(PRO_DEPS) $(LIFECYCLE_DEPS) \
-	src/menu/cart_load.c src/menu/cart_load.h src/menu/path.c src/menu/path.h src/menu/menu_state.h \
+	src/menu/cart_load.c src/menu/cart_load.h src/menu/save_converter.c src/menu/save_converter.h src/menu/path.c src/menu/path.h src/menu/menu_state.h \
 	src/menu/rom_info.h src/menu/settings.h src/menu/bookkeeping.h
 
 .PHONY: test-ed64-pro test-ed64-pro-sanitize
@@ -71,11 +71,11 @@ $(LIFECYCLE_SANITIZE) $(LIFECYCLE_RELEASE_SANITIZE): $(LIFECYCLE_DEPS)
 
 $(ADAPTER_TEST): $(ADAPTER_DEPS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O2 tests/ed64_pro/ed64_pro_adapter_test.c $(RTC_STUB_SOURCE) $(FATFS_UNICODE_SOURCE) $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O2 tests/ed64_pro/ed64_pro_adapter_test.c src/menu/save_converter.c $(RTC_STUB_SOURCE) $(FATFS_UNICODE_SOURCE) $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
 
 $(ADAPTER_SANITIZE): $(ADAPTER_DEPS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/ed64_pro/ed64_pro_adapter_test.c $(RTC_STUB_SOURCE) $(FATFS_UNICODE_SOURCE) $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/ed64_pro/ed64_pro_adapter_test.c src/menu/save_converter.c $(RTC_STUB_SOURCE) $(FATFS_UNICODE_SOURCE) $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
 
 RTC_TEST := $(HOST_BUILD_DIR)/rtc_test
 RTC_SANITIZE := $(HOST_BUILD_DIR)/rtc_test_sanitize
