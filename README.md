@@ -1,5 +1,8 @@
 ![Build](https://github.com/n64brew/N64FlashcartMenu/actions/workflows/build.yml/badge.svg)
 ![GitHub Org's stars](https://img.shields.io/github/stars/n64brew/N64FlashcartMenu)
+[![Latest release](https://img.shields.io/github/v/release/n64brew/N64FlashcartMenu)](https://github.com/n64brew/N64FlashcartMenu/releases/latest)
+[![Total release downloads](https://img.shields.io/github/downloads/n64brew/N64FlashcartMenu/total)](https://github.com/n64brew/N64FlashcartMenu/releases)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/n64brew/N64FlashcartMenu/blob/main/LICENSE.md)
 [![Average time to resolve an issue](http://isitmaintained.com/badge/resolution/n64brewy/N64FlashcartMenu.svg)](http://isitmaintained.com/project/n64brew/N64FlashcartMenu "Average time to resolve an issue")
 [![Percentage of issues still open](http://isitmaintained.com/badge/open/n64brew/N64FlashcartMenu.svg)](http://isitmaintained.com/project/n64brew/N64FlashcartMenu "Percentage of issues still open")
 [![#yourfirstpr](https://img.shields.io/badge/first--timers--only-friendly-blue.svg)](https://github.com/n64brew/N64FlashcartMenu/blob/main/CONTRIBUTING.md)
