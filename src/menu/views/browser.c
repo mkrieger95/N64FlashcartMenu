@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "../browser_cover_grid.h"
 #include "../cart_load.h"
 #include "../fonts.h"
 #include "../ui_components/constants.h"
@@ -172,7 +173,176 @@ static int compare_entry (const void *pa, const void *pb) {
     return strcasecmp((const char *) (a->name), (const char *) (b->name));
 }
 
+// The page owns all thumbnail surfaces. There is at most one in-flight
+// decode, and its callback owner remains alive until completion or abort.
+static struct {
+    int start;
+    int slots;
+    int selected;
+    unsigned settle;
+    bool attempted[COVER_GRID_MAX_SLOTS];
+    component_boxart_t *art[COVER_GRID_MAX_SLOTS];
+    rdpq_paragraph_t *label;
+} cover_grid = { .start = -1, .selected = -1 };
+
+void view_browser_free_cover_grid(void) {
+    for (int i = 0; i < COVER_GRID_MAX_SLOTS; i++) {
+        ui_components_boxart_free(cover_grid.art[i]);
+    }
+    free(cover_grid.label);
+    memset(&cover_grid, 0, sizeof(cover_grid));
+    cover_grid.start = -1;
+    cover_grid.selected = -1;
+}
+
+static bool cover_grid_enabled(const menu_t *menu) {
+    return menu->settings.browser_cover_grid && !menu->browser.archive &&
+        !menu->load.rom_patch_selecting_rom;
+}
+
+static component_boxart_t *cover_grid_load_art(menu_t *menu, entry_t *entry) {
+    if (entry->size < 64) return NULL;
+    path_t *path = path_clone_push(menu->browser.directory, entry->name);
+    if (!path) return NULL;
+    FILE *file = fopen(path_get(path), "rb");
+    path_free(path);
+    if (!file) return NULL;
+    uint8_t raw[64];
+    size_t bytes = fread(raw, 1, sizeof(raw), file);
+    fclose(file);
+    char code[5], title[21];
+    if (bytes != sizeof(raw) || !cover_grid_rom_identity(raw, code, title)) return NULL;
+    return ui_components_boxart_init_sized(menu->storage_prefix, code, title,
+        IMAGE_BOXART_FRONT, COVER_GRID_ART_WIDTH, COVER_GRID_ART_HEIGHT);
+}
+
+static void cover_grid_update(menu_t *menu, bool allow_load) {
+    int columns = cover_grid_columns(is_memory_expanded());
+    int slots = columns * COVER_GRID_ROWS;
+    int start = cover_grid_page_start(menu->browser.selected, columns);
+    if (start != cover_grid.start || slots != cover_grid.slots) {
+        view_browser_free_cover_grid();
+        // Release the classic file-list layout while browsing covers.
+        ui_components_file_list_free();
+        cover_grid.start = start;
+        cover_grid.slots = slots;
+    }
+    if (cover_grid.selected != menu->browser.selected) {
+        cover_grid.selected = menu->browser.selected;
+        cover_grid.settle = 4;
+    }
+    if (!allow_load || menu->browser.selected < 0 || menu->browser.selected >= menu->browser.entries) return;
+    if (cover_grid.settle) {
+        cover_grid.settle--;
+        return;
+    }
+    for (int i = 0; i < slots; i++) {
+        if (cover_grid.art[i] && cover_grid.art[i]->loading) return;
+    }
+    // Try the selected game first, then the remaining visible entries.
+    // Misses (including failed decodes) are cached until the page is left.
+    int selected = menu->browser.selected - start;
+    for (int offset = 0; offset < slots; offset++) {
+        int i = (selected + offset) % slots;
+        if (i < 0 || start + i >= menu->browser.entries || cover_grid.attempted[i]) continue;
+        cover_grid.attempted[i] = true;
+        entry_t *entry = &menu->browser.list[start + i];
+        if (entry->type != ENTRY_TYPE_ROM) continue;
+        cover_grid.art[i] = cover_grid_load_art(menu, entry);
+        return; // At most one ROM header/path lookup per frame.
+    }
+}
+
+static const char *cover_grid_type(entry_type_t type) {
+    switch (type) {
+        case ENTRY_TYPE_DIR: return "Folder";
+        case ENTRY_TYPE_ROM: return "N64 ROM";
+        case ENTRY_TYPE_DISK: return "64DD disk";
+        case ENTRY_TYPE_ARCHIVE: return "Archive";
+        case ENTRY_TYPE_EMULATOR: return "Emulator";
+        case ENTRY_TYPE_IMAGE: return "Image";
+        case ENTRY_TYPE_MUSIC: return "Audio";
+        case ENTRY_TYPE_TEXT: return "Text";
+        case ENTRY_TYPE_SAVE: return "Save";
+        case ENTRY_TYPE_ROM_PATCH: return "Patch";
+        case ENTRY_TYPE_ROM_CHEAT: return "Cheats";
+        case ENTRY_TYPE_ROM_META: return "Metadata";
+        default: return "File";
+    }
+}
+
+static void cover_grid_filename(const char *name, int x, int y, int width) {
+    // Literal filename span (not markup), bounded layout scratch reused for every tile.
+    enum { LABEL_BYTES = 256 };
+    if (!cover_grid.label)
+        cover_grid.label = malloc(sizeof(rdpq_paragraph_t) + (LABEL_BYTES + 1) * sizeof(rdpq_paragraph_char_t));
+    if (!cover_grid.label) return;
+    size_t n = strlen(name);
+    if (n > LABEL_BYTES) {
+        n = LABEL_BYTES;
+        while (n && ((unsigned char)name[n] & 0xc0) == 0x80) n--;
+    }
+    memset(cover_grid.label, 0, sizeof(rdpq_paragraph_t));
+    cover_grid.label->capacity = LABEL_BYTES + 1;
+    rdpq_paragraph_builder_begin(&(rdpq_textparms_t) {
+        .width = width, .height = 22, .align = ALIGN_CENTER,
+        .wrap = WRAP_ELLIPSES, .style_id = STL_DEFAULT,
+    }, FNT_DEFAULT, cover_grid.label);
+    rdpq_paragraph_builder_span(name, n);
+    rdpq_paragraph_t *layout = rdpq_paragraph_builder_end();
+    rdpq_paragraph_render(layout, x, y);
+}
+
+static void cover_grid_draw(menu_t *menu) {
+    if (menu->browser.entries <= 0) {
+        ui_components_file_list_draw(menu->browser.list, 0, -1, LIST_ENTRIES, true, NULL, NULL);
+        return;
+    }
+    const int columns = cover_grid_columns(is_memory_expanded());
+    const int top = VISIBLE_AREA_Y0 + TAB_HEIGHT + 8;
+    const int bottom = LAYOUT_ACTIONS_SEPARATOR_Y - 22;
+    const int cell_w = VISIBLE_AREA_WIDTH / columns;
+    const int cell_h = (bottom - top) / COVER_GRID_ROWS;
+    for (int i = 0; i < cover_grid.slots && cover_grid.start + i < menu->browser.entries; i++) {
+        int index = cover_grid.start + i;
+        entry_t *entry = &menu->browser.list[index];
+        int x = VISIBLE_AREA_X0 + (i % columns) * cell_w + 4;
+        int y = top + (i / columns) * cell_h + 3;
+        int w = cell_w - 8, h = cell_h - 6;
+        bool selected = index == menu->browser.selected;
+        ui_components_box_draw(x, y, x + w, y + h,
+            selected ? FILE_LIST_HIGHLIGHT_COLOR : TAB_INACTIVE_BACKGROUND_COLOR);
+        if (selected) ui_components_border_draw(x, y, x + w, y + h);
+        int art_x = x + w / 2, art_y = y + (h - 26) / 2;
+        component_boxart_t *art = cover_grid.art[i];
+        if (art && art->image) {
+            surface_t *image = art->image;
+            rdpq_mode_push();
+            rdpq_set_mode_copy(true);
+            rdpq_tex_blit(image, art_x - image->width / 2, art_y - image->height / 2, NULL);
+            rdpq_mode_pop();
+        } else {
+            // Simple native type card: no bundled assets or additional texture memory.
+            ui_components_box_draw(art_x - 48, art_y - 33, art_x + 48, art_y + 33, BOXART_LOADING_COLOR);
+            rdpq_text_printf(&(rdpq_textparms_t) {
+                .width = 96, .align = ALIGN_CENTER, .valign = VALIGN_TOP,
+                .style_id = entry->type == ENTRY_TYPE_DIR ? STL_YELLOW : STL_DEFAULT,
+            }, FNT_DEFAULT, art_x - 48, art_y - 9, "%s",
+                art && art->loading ? "Loading..." : cover_grid_type(entry->type));
+        }
+        cover_grid_filename(entry->name, x + 5, y + h - 24, w - 10);
+    }
+    rdpq_text_printf(&(rdpq_textparms_t) {
+        .width = VISIBLE_AREA_WIDTH - 16, .align = ALIGN_CENTER, .style_id = STL_DEFAULT,
+    }, FNT_DEFAULT, VISIBLE_AREA_X0 + 8, bottom + 3,
+        "%d / %d   |   Page %d / %d",
+        menu->browser.selected + 1, menu->browser.entries,
+        cover_grid.start / cover_grid.slots + 1,
+        (menu->browser.entries - 1) / cover_grid.slots + 1);
+}
+
 static void browser_list_free (menu_t *menu) {
+    view_browser_free_cover_grid();
     if (menu->browser.archive) {
         mz_zip_reader_end(&menu->browser.zip);
     }
@@ -569,9 +739,32 @@ static void process (menu_t *menu) {
         return;
     }
 
+    if (menu->actions.lz_context && !menu->browser.archive && !menu->load.rom_patch_selecting_rom) {
+        menu->settings.browser_cover_grid = !menu->settings.browser_cover_grid;
+        settings_save(&menu->settings);
+        view_browser_free_cover_grid();
+        sound_play_effect(SFX_SETTING);
+        return;
+    }
+
+    bool grid = cover_grid_enabled(menu);
     int scroll_speed = menu->actions.go_fast ? 10 : 1;
 
-    if (menu->browser.entries > 1) {
+    if (grid && menu->browser.entries > 0) {
+        int columns = cover_grid_columns(is_memory_expanded());
+        int delta = 0;
+        if (menu->actions.go_up) delta = -columns * (menu->actions.go_fast ? COVER_GRID_ROWS : 1);
+        else if (menu->actions.go_down) delta = columns * (menu->actions.go_fast ? COVER_GRID_ROWS : 1);
+        else if (!menu->actions.go_fast && menu->actions.go_left) delta = -1;
+        else if (!menu->actions.go_fast && menu->actions.go_right) delta = 1;
+        if (delta) {
+            int next = cover_grid_move(menu->browser.selected, menu->browser.entries,
+                delta, menu->settings.wrap_file_list_scrolling);
+            if (next != menu->browser.selected) sound_play_effect(SFX_CURSOR);
+            menu->browser.selected = next;
+            menu->browser.entry = &menu->browser.list[next];
+        }
+    } else if (!grid && menu->browser.entries > 1) {
         if (menu->actions.go_up) {
             menu->browser.selected -= scroll_speed;
             if (menu->settings.wrap_file_list_scrolling) {
@@ -715,10 +908,10 @@ static void process (menu_t *menu) {
     } else if (menu->actions.settings) {
         ui_components_context_menu_show(&settings_context_menu);
         sound_play_effect(SFX_SETTING);
-    } else if (menu->actions.go_right) {
+    } else if (menu->actions.go_right && (!grid || (menu->actions.go_fast && !menu->actions.go_up && !menu->actions.go_down))) {
         menu->next_mode = MENU_MODE_HISTORY;
         sound_play_effect(SFX_CURSOR);
-    } else if (menu->actions.go_left) {
+    } else if (menu->actions.go_left && (!grid || (menu->actions.go_fast && !menu->actions.go_up && !menu->actions.go_down))) {
         menu->next_mode = MENU_MODE_FAVORITE;
         sound_play_effect(SFX_CURSOR);
     }
@@ -733,7 +926,11 @@ static void draw (menu_t *menu, surface_t *d) {
 
     ui_components_layout_draw_tabbed();
 
-    ui_components_file_list_draw(menu->browser.list, menu->browser.entries, menu->browser.selected, LIST_ENTRIES, true, NULL, NULL);
+    if (cover_grid_enabled(menu)) {
+        cover_grid_draw(menu);
+    } else {
+        ui_components_file_list_draw(menu->browser.list, menu->browser.entries, menu->browser.selected, LIST_ENTRIES, true, NULL, NULL);
+    }
 
     const char *action = NULL;
 
@@ -764,7 +961,8 @@ static void draw (menu_t *menu, surface_t *d) {
         "%s\n"
         "^%02XB: Back^00",
         menu->browser.entries == 0 ? "" : action,
-        menu->load.rom_patch_selecting_rom ? "^00L|Z: Cancel patch^00" : "",
+        menu->load.rom_patch_selecting_rom ? "^00L|Z: Cancel patch^00" :
+            menu->browser.archive ? "" : cover_grid_enabled(menu) ? "L|Z: List" : "L|Z: Covers",
         path_is_root(menu->browser.directory) && !menu->load.rom_patch_selecting_rom
             ? STL_GRAY
             : STL_DEFAULT
@@ -779,7 +977,12 @@ static void draw (menu_t *menu, surface_t *d) {
         menu->browser.entries == 0 ? STL_GRAY : STL_DEFAULT
     );
 
-    if (menu->current_time >= 0) {
+    if (cover_grid_enabled(menu)) {
+        ui_components_actions_bar_text_draw(
+            STL_DEFAULT, ALIGN_CENTER, VALIGN_TOP,
+            "C-▼/▲ Page\nC-◀/▶ Tabs"
+        );
+    } else if (menu->current_time >= 0) {
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_CENTER, VALIGN_TOP,
@@ -870,6 +1073,13 @@ void view_browser_display (menu_t *menu, surface_t *display) {
     }
 
     process(menu);
+
+    if (cover_grid_enabled(menu)) {
+        cover_grid_update(menu, menu->next_mode == MENU_MODE_BROWSER &&
+            entry_context_menu.row_selected < 0 && settings_context_menu.row_selected < 0);
+    } else if (cover_grid.start >= 0) {
+        view_browser_free_cover_grid();
+    }
 
     draw(menu, display);
 }

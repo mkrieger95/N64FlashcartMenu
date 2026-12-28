@@ -436,7 +436,27 @@ static const settings_row_t general_settings[] = {
       "Backs up and restores the physical Controller Pak through an SD image." },
 };
 
+static void set_browser_cover_grid(menu_t *menu, void *arg) {
+    menu->settings.browser_cover_grid = (bool)(uintptr_t)arg;
+    settings_save(&menu->settings);
+}
+
+static int get_browser_cover_grid(menu_t *menu) {
+    return menu->settings.browser_cover_grid ? 0 : 1;
+}
+
+static component_context_menu_t browser_cover_grid_context_menu = {
+    .get_default_selection = get_browser_cover_grid,
+    .list = {
+        { .text = "Cover grid", .action = set_browser_cover_grid, .arg = (void *)(uintptr_t)true },
+        { .text = "File list", .action = set_browser_cover_grid, .arg = (void *)(uintptr_t)false },
+        COMPONENT_CONTEXT_MENU_LIST_END,
+    },
+};
+
 static const settings_row_t browser_settings[] = {
+    { "Browser View", &browser_cover_grid_context_menu, NULL, NULL,
+      "Choose a cover-art grid or the classic file list. Switch anytime with L or Z." },
     { "Show Hidden Files", &set_protected_entries_type_context_menu, NULL, NULL,
       "Show files and folders normally filtered as hidden or protected." },
     { "Show Saves Folder", &set_show_saves_folder_type_context_menu, NULL, NULL,

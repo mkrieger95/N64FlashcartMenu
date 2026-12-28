@@ -126,7 +126,7 @@ component_boxart_t *ui_components_boxart_init_mem_into(const char *filename, voi
  * @param current_image_view The current image view type (front, back, etc.).
  * @return Pointer to the initialized boxart component, or NULL on failure.
  */
-component_boxart_t *ui_components_boxart_init(const char *storage_prefix, const char *game_code, const char *rom_title, file_image_type_t current_image_view) {
+component_boxart_t *ui_components_boxart_init_sized(const char *storage_prefix, const char *game_code, const char *rom_title, file_image_type_t current_image_view, int max_width, int max_height) {
     component_boxart_t *b;
 
     if ((b = calloc(1, sizeof(component_boxart_t))) == NULL) {
@@ -177,7 +177,7 @@ component_boxart_t *ui_components_boxart_init(const char *storage_prefix, const 
         }
 
         if (file_exists(path_get(path))) { 
-            if (png_decoder_start(path_get(path), BOXART_WIDTH_MAX, BOXART_HEIGHT_MAX, png_decoder_callback, b) == PNG_OK) {
+            if (png_decoder_start(path_get(path), max_width, max_height, png_decoder_callback, b) == PNG_OK) {
                 path_free(path);
                 return b;
             }
@@ -189,6 +189,10 @@ component_boxart_t *ui_components_boxart_init(const char *storage_prefix, const 
     free(b);
 
     return NULL;
+}
+
+component_boxart_t *ui_components_boxart_init(const char *storage_prefix, const char *game_code, const char *rom_title, file_image_type_t current_image_view) {
+    return ui_components_boxart_init_sized(storage_prefix, game_code, rom_title, current_image_view, BOXART_WIDTH_MAX, BOXART_HEIGHT_MAX);
 }
 
 /**
