@@ -37,3 +37,14 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
    - Press the `A` Button on a ZIP file to open the archive.
    - Navigate to the file you want to extract.
    - Press the `A` Button to open the file info and press `A` again to extract the file.
+
+### Text viewer
+
+Opening a supported text file or a full ROM metadata description uses the same paginated viewer. Pages are based on the active menu font's rendered rows, including wrapped paragraphs, rather than the number of newline characters in the file.
+
+- Up/Down: previous/next page.
+- C-Up/C-Down: jump up to ten pages, stopping at the first or last page.
+- B: return to the previous screen.
+- The page indicator and scrollbar reflect the actual page index. Long unbroken words wrap at character boundaries instead of being truncated.
+
+Text is read-only, with a 128 KiB limit. UTF-8 is supported subject to the loaded font; unsupported glyphs and malformed sequences display as question marks. Dollar/caret characters display literally, not as font or color commands.
