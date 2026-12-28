@@ -111,6 +111,7 @@ SRCS = \
 	menu/views/cpak_note_dump_info.c \
 	utils/cpakfs_utils.c \
 	utils/fs.c \
+	utils/directory_reader.c \
 	utils/utf_converter.c \
 
 FONTS = \

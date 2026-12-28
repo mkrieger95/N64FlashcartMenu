@@ -42,6 +42,16 @@ typedef struct test_fatfs_file {
     } obj;
     FSIZE_t fptr;
 } FIL;
+#define AM_HID 0x02
+#define AM_SYS 0x04
+#define AM_DIR 0x10
+#define AM_ARC 0x20
+
+typedef struct { unsigned index; } DIR;
+FRESULT f_opendir(DIR *dir, const char *path);
+FRESULT f_readdir(DIR *dir, FILINFO *info);
+FRESULT f_closedir(DIR *dir);
+
 #define FA_READ 1
 #define f_size(fil) ((fil)->obj.objsize)
 #define f_tell(fil) ((fil)->fptr)
