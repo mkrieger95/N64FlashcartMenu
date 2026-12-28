@@ -336,9 +336,9 @@ static void cover_grid_draw(menu_t *menu) {
         .width = VISIBLE_AREA_WIDTH - 16, .align = ALIGN_CENTER, .style_id = STL_DEFAULT,
     }, FNT_DEFAULT, VISIBLE_AREA_X0 + 8, bottom + 3,
         "%d / %d   |   Page %d / %d",
-        menu->browser.selected + 1, menu->browser.entries,
+        (int)menu->browser.selected + 1, (int)menu->browser.entries,
         cover_grid.start / cover_grid.slots + 1,
-        (menu->browser.entries - 1) / cover_grid.slots + 1);
+        ((int)menu->browser.entries - 1) / cover_grid.slots + 1);
 }
 
 static void browser_list_free (menu_t *menu) {
