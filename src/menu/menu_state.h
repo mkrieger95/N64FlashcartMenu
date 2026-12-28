@@ -128,6 +128,7 @@ typedef struct {
         int32_t entries;
         entry_t *entry;
         int32_t selected;
+        int32_t first_visible; /**< First visible browser row, independent of selection. */
         path_t* select_file;
     } browser;
 

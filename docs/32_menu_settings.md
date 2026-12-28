@@ -13,6 +13,12 @@ Press `START` in the File Browser to open the settings menu, then select `Menu s
 - Press `B` to return to the File Browser.
 - Press `R` to open Settings Options, where you can reset settings or remove the background.
 
+### File List Scrolling
+
+In the Browser tab, choose **Centered** (the default) to retain the existing midpoint scrolling and ten-entry C-Up/C-Down jumps, or **Edge** to keep the visible list stationary while the highlight moves. In Edge mode, the list scrolls only when the highlight moves beyond the top or bottom visible row, and C-Up/C-Down moves a full screen of entries. The last page is clamped so the list stays filled where possible.
+
+The separate **Wrap File List** setting still controls whether selection wraps between the beginning and end of the list. Both choices are saved to the SD card.
+
 ### Show Hidden Files
 
 Shows any N64FlashcartMenu system-related and hidden files/folders. This setting is OFF by default.

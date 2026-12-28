@@ -113,6 +113,11 @@ static void set_wrap_file_list_scrolling_type (menu_t *menu, void *arg) {
     settings_save(&menu->settings);
 }
 
+static void set_edge_file_list_scrolling_type (menu_t *menu, void *arg) {
+    menu->settings.edge_file_list_scrolling = (bool)(uintptr_t)(arg);
+    settings_save(&menu->settings);
+}
+
 static void set_show_full_rom_descriptions_type (menu_t *menu, void *arg) {
     menu->settings.show_full_rom_descriptions = (bool)(uintptr_t)(arg);
     settings_save(&menu->settings);
@@ -321,6 +326,18 @@ static component_context_menu_t set_wrap_file_list_scrolling_context_menu = {
     COMPONENT_CONTEXT_MENU_LIST_END,
 }};
 
+static int get_edge_file_list_scrolling_current_selection (menu_t *menu) {
+    return menu->settings.edge_file_list_scrolling ? 1 : 0;
+}
+
+static component_context_menu_t set_edge_file_list_scrolling_context_menu = {
+    .get_default_selection = get_edge_file_list_scrolling_current_selection,
+    .list = {
+        {.text = "Centered", .action = set_edge_file_list_scrolling_type, .arg = (void *)(uintptr_t)(false) },
+        {.text = "Edge", .action = set_edge_file_list_scrolling_type, .arg = (void *)(uintptr_t)(true) },
+    COMPONENT_CONTEXT_MENU_LIST_END,
+}};
+
 static int get_show_full_rom_descriptions_current_selection (menu_t *menu) {
     return menu->settings.show_full_rom_descriptions ? 0 : 1;
 }
@@ -437,6 +454,8 @@ static const settings_row_t general_settings[] = {
 };
 
 static const settings_row_t browser_settings[] = {
+    { "File List Scrolling", &set_edge_file_list_scrolling_context_menu, NULL, NULL,
+      "Centered: scroll around the middle. Edge: keep the list still until the selection reaches an edge; C-Up/Down jumps a full page." },
     { "Show Hidden Files", &set_protected_entries_type_context_menu, NULL, NULL,
       "Show files and folders normally filtered as hidden or protected." },
     { "Show Saves Folder", &set_show_saves_folder_type_context_menu, NULL, NULL,

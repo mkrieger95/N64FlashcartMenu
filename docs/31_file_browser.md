@@ -20,6 +20,7 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
 
 1. **Navigating Files**:
    - Use the directional `Up` and `Down` buttons (`C-Up` and `C-Down` for fast scrolling) to move through the list of files and directories.
+   - In Menu settings → Browser → File List Scrolling, choose Edge to move the highlight before scrolling the list, with full-screen C-button jumps. Centered retains the original behavior.
    - Press the `A` Button to open a directory or load a supported file.
 
 2. **Performing File Operations**:

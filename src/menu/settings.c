@@ -31,6 +31,7 @@ static settings_t init = {
 #else
     .rom_fast_reboot_enabled = false,
 #endif    
+    .edge_file_list_scrolling = false,
     /* Beta feature flags (should always init to default) */
     .show_browser_file_extensions = true,
     .show_browser_rom_tags = true,
@@ -86,6 +87,7 @@ void settings_load (settings_t *settings) {
 #else
     settings->rom_fast_reboot_enabled = ini_get_bool(ini, "menu", "reboot_rom_enabled", init.rom_fast_reboot_enabled);
 #endif
+    settings->edge_file_list_scrolling = ini_get_bool(ini, "menu", "edge_file_list_scrolling", init.edge_file_list_scrolling);
     /* Beta feature flags, they might not be in the file */
     settings->show_browser_file_extensions = ini_get_bool(ini, "menu", "show_browser_file_extensions", init.show_browser_file_extensions);
     settings->show_browser_rom_tags = ini_get_bool(ini, "menu", "show_browser_rom_tags", init.show_browser_rom_tags);
@@ -122,6 +124,8 @@ void settings_save (settings_t *settings) {
 #else
     ini_set_bool(ini, "menu", "reboot_rom_enabled", settings->rom_fast_reboot_enabled);
 #endif
+
+    ini_set_bool(ini, "menu", "edge_file_list_scrolling", settings->edge_file_list_scrolling);
 
     /* Beta feature flags, they should not save until production ready! */
     // ini_set_bool(ini, "menu", "show_browser_file_extensions", settings->show_browser_file_extensions);

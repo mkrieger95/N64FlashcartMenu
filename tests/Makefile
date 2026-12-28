@@ -9,8 +9,8 @@ HOST_FLAGS := -std=gnu11 -Wall -Wextra -Werror -g -Itests/stubs -Isrc -isystem s
 SANITIZE_FLAGS := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 
 .PHONY: test test-sanitize
-test: test-ed64-pro
-test-sanitize: test-ed64-pro-sanitize
+test: test-ed64-pro test-browser-scroll
+test-sanitize: test-ed64-pro-sanitize test-browser-scroll-sanitize
 
 include tests/ed64_pro/host.mk
 
@@ -41,3 +41,25 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+BROWSER_SCROLL_TEST := $(HOST_BUILD_DIR)/browser_scroll_test
+BROWSER_SCROLL_SANITIZE := $(HOST_BUILD_DIR)/browser_scroll_test_sanitize
+BROWSER_SCROLL_SOURCES := tests/browser_scroll_test.c src/menu/browser_scroll.c
+BROWSER_SCROLL_DEPS := $(BROWSER_SCROLL_SOURCES) src/menu/browser_scroll.h src/menu/settings.c src/menu/settings.h \
+	src/menu/ini_parser.c src/menu/ini_parser.h src/utils/fs.h tests/stubs/rdk.h tests/stubs/libdragon.h \
+	src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-browser-scroll test-browser-scroll-sanitize
+test-browser-scroll: $(BROWSER_SCROLL_TEST)
+	$(BROWSER_SCROLL_TEST)
+
+test-browser-scroll-sanitize: $(BROWSER_SCROLL_SANITIZE)
+	$(BROWSER_SCROLL_SANITIZE)
+
+$(BROWSER_SCROLL_TEST): $(BROWSER_SCROLL_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 $(BROWSER_SCROLL_SOURCES) $(LDFLAGS) -o $@
+
+$(BROWSER_SCROLL_SANITIZE): $(BROWSER_SCROLL_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) $(BROWSER_SCROLL_SOURCES) $(LDFLAGS) -o $@
