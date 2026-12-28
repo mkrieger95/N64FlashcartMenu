@@ -18,7 +18,7 @@ Select `Device information` from the browser menu to open the hardware dashboard
 
 - Console: detected platform, TV standard, RDRAM, Expansion Pak, display resolution and actual video refresh rate, and physical 64DD detection.
 - Flashcart and clock: detected model, firmware, USB debug support, selected RTC source and hardware clock snapshot.
-- Storage: mounted SD filesystem type, usable total, used and free space in MiB, and a used-space bar. Capacity refers to the filesystem data area, not raw SD card size.
+- Storage: mounted SD filesystem type, usable total, used and free space in MiB, and an outlined used-space bar showing used and free percentages. Capacity refers to the filesystem data area, not raw SD card size.
 - Controllers: connected controller type and detected N64 accessories for each of the four ports.
 
 Press `A` to refresh the hardware and storage snapshot. Controller status updates automatically from the existing controller polling. Unknown or unsupported fields are shown as unavailable; no SD capacity is reported for non-SD storage. Flashcart feature details and diagnostics remain on the Flashcart Information tab, and menu version/build information remains on the Menu Credits tab.

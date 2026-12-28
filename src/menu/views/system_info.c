@@ -145,6 +145,41 @@ static void draw_capacity (int y, const char *label, uint64_t bytes) {
     draw_line(DASHBOARD_X, y, STL_DEFAULT, label, value);
 }
 
+static void draw_storage_usage (uint64_t used, uint64_t total) {
+    const int x = DASHBOARD_X;
+    const int y = LOWER_Y + 130;
+    const int width = COLUMN_WIDTH;
+    const int height = 12;
+    /* Capacity has been validated by filesystem_get_info. */
+    float progress = (float)used / (float)total;
+    int fill_width = (int)(progress * (width - 2));
+    unsigned used_percent = (unsigned)(progress * 100.0f + 0.5f);
+
+    /* Draw the border and unfilled track even when the volume is empty. */
+    ui_components_box_draw(x, y, x + width, y + height, SCROLLBAR_POSITION_COLOR);
+    ui_components_box_draw(x + 1, y + 1, x + width - 1, y + height - 1,
+        TAB_INACTIVE_BACKGROUND_COLOR);
+    if (fill_width > 0) {
+        ui_components_box_draw(x + 1, y + 1, x + 1 + fill_width, y + height - 1,
+            PROGRESSBAR_DONE_COLOR);
+    }
+
+    rdpq_text_printf(&(rdpq_textparms_t) {
+        .width = width,
+        .height = ROW_HEIGHT,
+        .style_id = STL_DEFAULT,
+        .align = ALIGN_LEFT,
+        .wrap = WRAP_ELLIPSES,
+    }, FNT_DEFAULT, x, y + height + 4, "%u%% used", used_percent);
+    rdpq_text_printf(&(rdpq_textparms_t) {
+        .width = width,
+        .height = ROW_HEIGHT,
+        .style_id = STL_GRAY,
+        .align = ALIGN_RIGHT,
+        .wrap = WRAP_ELLIPSES,
+    }, FNT_DEFAULT, x, y + height + 4, "%u%% free", 100u - used_percent);
+}
+
 static void draw (menu_t *menu, surface_t *d) {
     rdpq_attach(d, NULL);
     ui_components_background_draw();
@@ -174,9 +209,7 @@ static void draw (menu_t *menu, surface_t *d) {
         draw_capacity(LOWER_Y + 65, "Total: ", hardware.fs.total_bytes);
         draw_capacity(LOWER_Y + 85, "Used: ", used);
         draw_capacity(LOWER_Y + 105, "Free: ", hardware.fs.free_bytes);
-        ui_components_progressbar_draw(DASHBOARD_X, LOWER_Y + 130,
-            DASHBOARD_X + COLUMN_WIDTH, LOWER_Y + 140,
-            (float)used / (float)hardware.fs.total_bytes);
+        draw_storage_usage(used, hardware.fs.total_bytes);
     } else {
         draw_line(DASHBOARD_X, LOWER_Y + 45, STL_GRAY, "Capacity: ", "Unavailable");
     }
