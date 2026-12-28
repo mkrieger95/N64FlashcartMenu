@@ -4,13 +4,19 @@
 #include "utils/fs.h"
 
 
+static bool bundled_font = true;
+
+bool fonts_have_button_glyphs(void) { return bundled_font; }
+
 static void load_default_font (char *custom_font_path) {
     char *font_path = "rom:/menu/fonts/Firple-Bold.font64";
+    bundled_font = true;
 
     if (custom_font_path != NULL && strlen(custom_font_path) > 0) {
         // Only check file_exists if custom_font_path is a valid filesystem path (not rom:/)
         if (strncmp(custom_font_path, "rom:/", 5) != 0 && file_exists(custom_font_path)) {
             font_path = custom_font_path;
+            bundled_font = false;
         }
     }
 
@@ -24,6 +30,8 @@ static void load_default_font (char *custom_font_path) {
     rdpq_font_style(default_font, STL_RED, &((rdpq_fontstyle_t) { .color = RGBA32(0xFF, 0x40, 0x40, 0xFF) }));
     rdpq_font_style(default_font, STL_GRAY, &((rdpq_fontstyle_t) { .color = RGBA32(0xA0, 0xA0, 0xA0, 0xFF) }));
 
+    rdpq_font_style(default_font, STL_BUTTON_NEUTRAL, &((rdpq_fontstyle_t) { .color = RGBA32(0xDC, 0xDC, 0xDC, 0xFF) }));
+    rdpq_font_style(default_font, STL_BUTTON_A, &((rdpq_fontstyle_t) { .color = RGBA32(0x31, 0x5D, 0xCF, 0xFF) }));
     rdpq_text_register_font(FNT_DEFAULT, default_font);
 }
 

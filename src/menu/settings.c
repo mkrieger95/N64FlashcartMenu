@@ -10,6 +10,8 @@ static char *settings_path = NULL;
 
 static settings_t init = {
     .schema_revision = 1,
+    .button_profile = BUTTON_PROFILE_DEFAULT,
+    .custom_buttons = BUTTON_MAPPING_DEFAULT,
     .first_run = true,
     .pal60_enabled = false,
     .force_progressive_scan = false,
@@ -56,6 +58,11 @@ void settings_load (settings_t *settings) {
     ini_t *ini = ini_try_load(settings_path);
 
     settings->schema_revision = ini_get_int(ini, "menu", "schema_revision", init.schema_revision);
+    settings->button_profile = button_profile_validate(ini_get_int(ini, "menu", "button_profile", init.button_profile));
+    if (!button_mapping_parse(&settings->custom_buttons, ini_get_string(ini, "menu", "custom_buttons", NULL)) &&
+        settings->button_profile == BUTTON_PROFILE_CUSTOM) {
+        settings->button_profile = BUTTON_PROFILE_DEFAULT;
+    }
     settings->first_run = ini_get_bool(ini, "menu", "first_run", init.first_run);
     settings->pal60_enabled = ini_get_bool(ini, "menu", "pal60", init.pal60_enabled);
     settings->force_progressive_scan = ini_get_bool(ini, "menu", "force_progressive_scan", init.force_progressive_scan);
@@ -101,6 +108,13 @@ void settings_save (settings_t *settings) {
     ini_t *ini = ini_create();
 
     ini_set_int(ini, "menu", "schema_revision", settings->schema_revision);
+    button_profile_t profile = button_profile_validate(settings->button_profile);
+    if (profile == BUTTON_PROFILE_CUSTOM && !button_mapping_valid(&settings->custom_buttons))
+        profile = BUTTON_PROFILE_DEFAULT;
+    ini_set_int(ini, "menu", "button_profile", profile);
+    char custom_buttons[BUTTON_MAPPING_SLOTS + 1];
+    button_mapping_format(&settings->custom_buttons, custom_buttons);
+    ini_set_string(ini, "menu", "custom_buttons", custom_buttons);
     ini_set_bool(ini, "menu", "first_run", settings->first_run);
     ini_set_bool(ini, "menu", "pal60", settings->pal60_enabled);
     ini_set_bool(ini, "menu", "force_progressive_scan", settings->force_progressive_scan);

@@ -87,7 +87,7 @@ static void draw (menu_t *menu, surface_t *d) {
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
         "\n"
-        "B: Exit"
+        PROMPT_BACK ": Exit"
     );
 
     ui_components_actions_bar_text_draw(
@@ -101,7 +101,7 @@ static void draw (menu_t *menu, surface_t *d) {
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
         "\n"
-        "L|Z: OSS Libraries used\n"
+        PROMPT_CONTEXT ": OSS Libraries used\n"
     );
 
     rdpq_detach_show();

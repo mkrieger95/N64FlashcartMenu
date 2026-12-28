@@ -5,13 +5,31 @@ If required, you can manually adjust the file (required for some advanced settin
 
 ### Using the Settings Editor
 
-Press `START` in the File Browser to open the settings menu, then select `Menu settings` to open the Settings Editor.
+With the default button profile, press `START` in the File Browser to open the settings menu, then select `Menu settings` to open the Settings Editor.
 
 - Use `C or D-Pad Left` and `C or D-Pad Right` to switch between the General, Browser, Audio, and System tabs. Builds with beta settings enabled also have a Beta tab for beta-only options.
 - Use `C or D-Pad Up` and `C or D-Pad Down` to select a setting.
 - Press `A` to review and confirm a setting change; press `B` to cancel.
 - Press `B` to return to the File Browser.
 - Press `R` to open Settings Options, where you can reset settings or remove the background.
+
+### Button Profile
+
+In General settings, select a menu control preset. The default is unchanged.
+
+| Profile | Confirm | Back | Options | Settings |
+| --- | --- | --- | --- | --- |
+| Default | A | B | R | Start |
+| Swap A / B | B | A | R | Start |
+| Swap Start / R | A | B | Start | R |
+| Swap both | B | A | Start | R |
+| Custom | User-defined | User-defined | User-defined | User-defined |
+
+Choose **Customize Buttons** in General settings to edit the saved Custom mapping. Use Up/Down to select one of the six slots (Confirm, Back, Options, Settings, Context, or Context alternate), and Left/Right to cycle through A, B, R, Start, L and Z. Assigning an already-used button swaps the two slots: all five actions stay reachable, with two buttons for Context. Apply saves and activates Custom, Cancel leaves the current profile and saved mapping untouched, and Reset draft restores the original mapping without saving. Switching presets retains the saved Custom mapping.
+
+D-Pad, stick and C-button navigation remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: dark blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
+
+The profile is stored in `sd:/menu/config.ini` under `[menu]` as `button_profile` (0–4, Custom = 4). The custom mapping is stored as `custom_buttons=ABRSLZ` (six unique letters in Confirm, Back, Options, Settings, Context, Context alternate order; S means Start). Missing or invalid profile values use Default; malformed custom mappings restore the original assignment and fall back to Default when Custom is active. To recover the default controls without navigating settings, set `button_profile=0` and reboot.
 
 ### Show Hidden Files
 

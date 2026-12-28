@@ -11,6 +11,9 @@
 #include "menu_state.h"
 #include "fonts.h"
 
+/** Bind the live settings for controller prompts; NULL restores defaults. */
+void ui_components_bind_button_settings(const settings_t *settings);
+
 
 /** 
  * @brief File image Enumeration.

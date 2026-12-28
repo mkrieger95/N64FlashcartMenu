@@ -701,13 +701,13 @@ static void draw(menu_t *menu, surface_t *display) {
                 STL_DEFAULT,
                 ALIGN_LEFT,
                 VALIGN_TOP,
-                "A: Apply and boot\nB: Choose another ROM"
+                PROMPT_ENTER ": Apply and boot\n" PROMPT_BACK ": Choose another ROM"
             );
             ui_components_actions_bar_text_draw(
                 STL_DEFAULT,
                 ALIGN_RIGHT,
                 VALIGN_TOP,
-                "R: Options"
+                PROMPT_OPTIONS ": Options"
             );
         } else {
             ui_components_main_text_draw(
@@ -721,13 +721,13 @@ static void draw(menu_t *menu, surface_t *display) {
                 STL_DEFAULT,
                 ALIGN_LEFT,
                 VALIGN_TOP,
-                "A: Choose ROM\nB: Cancel"
+                PROMPT_ENTER ": Choose ROM\n" PROMPT_BACK ": Cancel"
             );
             ui_components_actions_bar_text_draw(
                 STL_DEFAULT,
                 ALIGN_RIGHT,
                 VALIGN_TOP,
-                "R: Options"
+                PROMPT_OPTIONS ": Options"
             );
         }
         if (show_expansion_pak_warning) {
@@ -735,7 +735,7 @@ static void draw(menu_t *menu, surface_t *display) {
                 "This ROM requires an Expansion Pak\n"
                 "which was not detected.\n\n"
                 "It may not run correctly without one.\n\n"
-                "A: Continue anyway, B: Cancel\n"
+                PROMPT_ENTER ": Continue anyway, " PROMPT_BACK ": Cancel\n"
             );
         }
         ui_components_context_menu_draw(get_options_context_menu(menu));

@@ -5,10 +5,39 @@
  */
 
 #include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "../ui_components.h"
 #include "../fonts.h"
 #include "constants.h"
+#include "../button_profiles.h"
+
+static const settings_t *button_settings;
+
+void ui_components_bind_button_settings(const settings_t *settings) {
+    button_settings = settings;
+}
+
+/** Fast path for ordinary text, stack expansion for normal prompts, heap only
+ * if an unusually large prompt does not fit the caller-provided scratch buffer. */
+static char *expand_button_text(char *text, size_t *length, unsigned style, char *scratch, size_t capacity) {
+    if (!memchr(text, PROMPT_MARKER, *length)) return text;
+    button_profile_t profile = button_settings ? button_settings->button_profile : BUTTON_PROFILE_DEFAULT;
+    const button_mapping_t *custom = button_settings ? &button_settings->custom_buttons : NULL;
+    bool glyphs = fonts_have_button_glyphs();
+    size_t needed = button_prompts_expand(scratch, capacity, text, *length, profile, custom, style, glyphs);
+    if (needed < capacity) {
+        *length = needed;
+        return scratch;
+    }
+    char *expanded = malloc(needed + 1);
+    if (!expanded) return text;
+    button_prompts_expand(expanded, needed + 1, text, *length, profile, custom, style, glyphs);
+    *length = needed;
+    return expanded;
+}
+
 
 /**
  * @brief Draw a box with the specified color.
@@ -225,6 +254,9 @@ void ui_components_messagebox_draw (char *fmt, ...) {
     char *formatted = vasnprintf(buffer, &nbytes, fmt, va);
     va_end(va);
 
+    char prompt_buffer[512];
+    char *expanded = expand_button_text(formatted, &nbytes, STL_DEFAULT, prompt_buffer, sizeof(prompt_buffer));
+
     int paragraph_nbytes = nbytes;
 
     rdpq_paragraph_t *paragraph = rdpq_paragraph_build(&(rdpq_textparms_t) {
@@ -234,8 +266,9 @@ void ui_components_messagebox_draw (char *fmt, ...) {
         .valign = VALIGN_CENTER,
         .wrap = WRAP_WORD,
         .line_spacing = TEXT_LINE_SPACING_ADJUST,
-    }, FNT_DEFAULT, formatted, &paragraph_nbytes);
+    }, FNT_DEFAULT, expanded, &paragraph_nbytes);
 
+    if (expanded != formatted && expanded != prompt_buffer) free(expanded);
     if (formatted != buffer) {
         free(formatted);
     }
@@ -268,6 +301,9 @@ void ui_components_main_text_draw (menu_font_type_t style, rdpq_align_t align, r
     char *formatted = vasnprintf(buffer, &nbytes, fmt, va);
     va_end(va);
 
+    char prompt_buffer[512];
+    char *expanded = expand_button_text(formatted, &nbytes, style, prompt_buffer, sizeof(prompt_buffer));
+
     rdpq_text_printn(
         &(rdpq_textparms_t) {
             .style_id = style,
@@ -281,10 +317,11 @@ void ui_components_main_text_draw (menu_font_type_t style, rdpq_align_t align, r
         FNT_DEFAULT,
         VISIBLE_AREA_X0 + TEXT_MARGIN_HORIZONTAL,
         VISIBLE_AREA_Y0 + TEXT_MARGIN_VERTICAL + TEXT_OFFSET_VERTICAL,
-        formatted,
+        expanded,
         nbytes
     );
 
+    if (expanded != formatted && expanded != prompt_buffer) free(expanded);
     if (formatted != buffer) {
         free(formatted);
     }
@@ -308,6 +345,9 @@ void ui_components_actions_bar_text_draw (menu_font_type_t style, rdpq_align_t a
     char *formatted = vasnprintf(buffer, &nbytes, fmt, va);
     va_end(va);
 
+    char prompt_buffer[512];
+    char *expanded = expand_button_text(formatted, &nbytes, style, prompt_buffer, sizeof(prompt_buffer));
+
     rdpq_text_printn(
         &(rdpq_textparms_t) {
             .style_id = style,
@@ -321,10 +361,11 @@ void ui_components_actions_bar_text_draw (menu_font_type_t style, rdpq_align_t a
         FNT_DEFAULT,
         VISIBLE_AREA_X0 + TEXT_MARGIN_HORIZONTAL,
         LAYOUT_ACTIONS_SEPARATOR_Y + BORDER_THICKNESS + TEXT_MARGIN_VERTICAL + TEXT_OFFSET_VERTICAL,
-        formatted,
+        expanded,
         nbytes
     );
 
+    if (expanded != formatted && expanded != prompt_buffer) free(expanded);
     if (formatted != buffer) {
         free(formatted);
     }

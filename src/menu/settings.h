@@ -7,6 +7,8 @@
 #ifndef SETTINGS_H__
 #define SETTINGS_H__
 
+#include "button_profiles.h"
+
 /* Reserve space for up to four built-in tracks. */
 #define BGM_TRACK_CAPACITY 4
 
@@ -20,6 +22,10 @@ typedef enum {
 
 /** @brief Settings Structure */
 typedef struct {
+    /** @brief Saved menu button mapping. */
+    button_profile_t button_profile;
+    button_mapping_t custom_buttons;
+
     /** @brief Settings version */
     int schema_revision;
 

@@ -210,7 +210,7 @@ static void process(menu_t *menu) {
             }
             else if (menu->datel_editor.standalone_path) {
                 // Standalone mode (opened directly from the browser): there's no loaded
-                // ROM to apply these cheats to, so "A" just saves, same as "L|Z" below.
+                // ROM to apply these cheats to, so "A" just saves, same as the context action below.
                 debugf("Cheat Editor: Prompting to save cheats (standalone).\n");
                 show_message_save_confirm = true;
                 sound_play_effect(SFX_SETTING);
@@ -425,17 +425,17 @@ static void draw (menu_t *menu, surface_t *display) {
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
         menu->datel_editor.standalone_path
-            ? "A: Save\n"
-              "B: Back"
-            : "A: Apply to ROM\n"
-              "B: Back"
+            ? PROMPT_ENTER ": Save\n"
+              PROMPT_BACK ": Back"
+            : PROMPT_ENTER ": Apply to ROM\n"
+              PROMPT_BACK ": Back"
     );
 
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
-        "L|Z: Save changes\n"
-        "  R: Item options\n"
+        PROMPT_CONTEXT ": Save changes\n"
+        "  " PROMPT_OPTIONS ": Item options\n"
     );
 
     ui_components_context_menu_draw(&options_context_menu);
@@ -457,7 +457,7 @@ static void draw (menu_t *menu, surface_t *display) {
     if (show_message_save_confirm) {
         ui_components_messagebox_draw(
             "Overwrite file?\n\n"
-            "A: Yes, B: No"
+            PROMPT_ENTER ": Yes, " PROMPT_BACK ": No"
         );
     }
 

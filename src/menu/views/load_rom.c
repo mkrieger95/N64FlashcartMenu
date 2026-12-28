@@ -988,22 +988,22 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_LEFT, VALIGN_TOP,
-            "A: Launch ROM\n"
-            "B: Back\n"
+            PROMPT_ENTER ": Launch ROM\n"
+            PROMPT_BACK ": Back\n"
         );
 
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_CENTER, VALIGN_TOP,
-            "Start: Adv. Info\n"
+            PROMPT_SETTINGS ": Adv. Info\n"
             "◀ Change game image ▶\n"
         );
 
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_RIGHT, VALIGN_TOP,
-            "L|Z: Extra Info\n"
-            "R: Adv. Options\n"
+            PROMPT_CONTEXT ": Extra Info\n"
+            PROMPT_OPTIONS ": Adv. Options\n"
         );
 
         if (boxart != NULL) {
@@ -1026,7 +1026,7 @@ static void draw (menu_t *menu, surface_t *d) {
                 "Variant: %s\n"
                 "Version: %hhu\n"
                 "CIC: %s\n\n\n"
-                "Press L|Z to return.\n",
+                "Press " PROMPT_CONTEXT " to return.\n",
                 menu->load.rom_info.title,
                 format_age_rating(menu->load.rom_info.meta.age_rating),
                 menu->load.rom_info.meta.num_players,
@@ -1073,7 +1073,7 @@ static void draw (menu_t *menu, surface_t *d) {
 
                 snprintf(advanced_info_buffer + offset, sizeof(advanced_info_buffer) - offset,
                     "Endianness: %s\n\n\n"
-                    "Press START to return.\n",
+                    "Press " PROMPT_SETTINGS " to return.\n",
                     format_rom_endianness(menu->load.rom_info.endianness)
                 );
 
@@ -1087,7 +1087,7 @@ static void draw (menu_t *menu, surface_t *d) {
                     "Clock Rate: %.2fMHz\n"
                     "Check code: 0x%016llX\n"
                     "Endianness: %s\n\n\n"
-                    "Press START to return.\n",
+                    "Press " PROMPT_SETTINGS " to return.\n",
                     menu->load.rom_info.boot_address,
                     (menu->load.rom_info.libultra.version / 10.0f), menu->load.rom_info.libultra.revision,
                     menu->load.rom_info.clock_rate,
@@ -1102,14 +1102,14 @@ static void draw (menu_t *menu, surface_t *d) {
                 "This ROM requires an Expansion Pak\n"
                 "which was not detected.\n\n"
                 "It may not run correctly without one.\n\n"
-                "A: Continue anyway, B: Cancel\n"
+                PROMPT_ENTER ": Continue anyway, " PROMPT_BACK ": Cancel\n"
             );
         }
         if (show_shadow_cpak_warning) {
             ui_components_messagebox_draw(
                 "No Controller Pak was found in Controller 1.\n\n"
                 "Shadow Controller Pak will be disabled for this launch.\n\n"
-                "A: Launch without it, B: Cancel"
+                PROMPT_ENTER ": Launch without it, " PROMPT_BACK ": Cancel"
             );
         }
 

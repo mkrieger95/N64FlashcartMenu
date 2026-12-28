@@ -752,7 +752,7 @@ static void draw (menu_t *menu, surface_t *d) {
             status_text,
             sizeof(status_text),
             generic_serial[controller_selected]
-                ? "Legacy serial - use R to repair"
+                ? "Legacy serial - use " PROMPT_OPTIONS " to repair"
                 : "Serial copies need repair"
         );
     } else {
@@ -786,20 +786,20 @@ static void draw (menu_t *menu, surface_t *d) {
 
     ui_components_actions_bar_text_draw(note_backup_style,
         ALIGN_LEFT, VALIGN_TOP,
-        "A: Backup note\n"
-        "B: Exit"
+        PROMPT_ENTER ": Backup note\n"
+        PROMPT_BACK ": Exit"
     );
 
     ui_components_actions_bar_text_draw(pak_backup_style,
         ALIGN_RIGHT, VALIGN_TOP,
-        "L|Z: Backup Pak"
+        PROMPT_CONTEXT ": Backup Pak"
     );
 
     ui_components_actions_bar_text_draw(
         (use_rtc && has_mem) ? STL_DEFAULT : STL_GRAY,
         ALIGN_RIGHT, VALIGN_TOP,
         "\n"
-        "R: Options"
+        PROMPT_OPTIONS ": Options"
     );
 
     ui_components_actions_bar_text_draw(STL_DEFAULT,
@@ -812,7 +812,7 @@ static void draw (menu_t *menu, surface_t *d) {
     if (error_message_displayed) {
         ui_components_messagebox_draw(
             "Error: %s\n\n"
-            "Press A to continue.",
+            "Press " PROMPT_ENTER " to continue.",
             failure_message_note
         );   
     }
@@ -820,7 +820,7 @@ static void draw (menu_t *menu, surface_t *d) {
     if (process_complete_format) {
         ui_components_messagebox_draw(
             "Controller Pak formatted.\n\n"
-            "Press A to continue."
+            "Press " PROMPT_ENTER " to continue."
         );   
     }
 
@@ -828,7 +828,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "Pak saved to:\n"
             "%s\n\n"
-            "Press A to continue.",
+            "Press " PROMPT_ENTER " to continue.",
             CPAK_PATH
         );   
     }
@@ -837,7 +837,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "Note saved to:\n"
             "%s/notes\n\n"
-            "Press A to continue.",
+            "Press " PROMPT_ENTER " to continue.",
             CPAK_PATH
         );   
     }
@@ -845,7 +845,7 @@ static void draw (menu_t *menu, surface_t *d) {
     if (process_complete_delete) {
         ui_components_messagebox_draw(
             "Note %d deleted from Controller Pak.\n\n"
-            "Press A to continue.",
+            "Press " PROMPT_ENTER " to continue.",
             index_selected + 1
         );   
     }
@@ -853,7 +853,7 @@ static void draw (menu_t *menu, surface_t *d) {
     if (process_complete_serial_repair) {
         ui_components_messagebox_draw(
             "Controller Pak serial repaired.\n\n"
-            "Press A to continue."
+            "Press " PROMPT_ENTER " to continue."
         );
     }
 
@@ -861,7 +861,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "This Controller Pak serial needs repair.\n"
             "Repair it without changing save data?\n\n"
-            "A: Yes        B: No"
+            PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
         );
     }
 
@@ -869,27 +869,27 @@ static void draw (menu_t *menu, surface_t *d) {
         !start_complete_dump) {
         ui_components_messagebox_draw(
             "Do you want to backup the Controller Pak?\n\n"
-            "A: Yes        B: No"
+            PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
         );   
     } else if (show_single_note_dump_confirm_message &&
         !start_single_note_dump) {
         ui_components_messagebox_draw(
             "Do you want to back up this note?\n\n"
             "%s\n\n"
-            "A: Yes        B: No",
+            PROMPT_ENTER ": Yes        " PROMPT_BACK ": No",
             controller_pak_name_notes[index_selected]
         );
     } else if (show_complete_write_confirm_message) {
         ui_components_messagebox_draw(
             "To write a complete backup, browse to a file"
             " with the extension \".mpk\" or \".pak\" in the menu filebrowser.\n\n"
-            "B: Back"
+            PROMPT_BACK ": Back"
         );   
     } else if (show_single_note_write_info_message) {
         ui_components_messagebox_draw(
             "To write a single note, browse to a file"
             " with the extension \".mpkn\" or \".paknote\" in the menu filebrowser.\n\n"
-            "B: Back"
+            PROMPT_BACK ": Back"
         );   
     }
 
@@ -898,7 +898,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "Delete this note?\n\n"
             "%s\n\n"
-            "A: Yes        B: No",
+            PROMPT_ENTER ": Yes        " PROMPT_BACK ": No",
             controller_pak_name_notes[index_selected]
         );
     }
@@ -907,7 +907,7 @@ static void draw (menu_t *menu, surface_t *d) {
         !start_format_controller_pak) {
         ui_components_messagebox_draw(
             "Do you want to format the Controller pak?\n\n"
-            "A: Yes        B: No"
+            PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
         );   
     }
 

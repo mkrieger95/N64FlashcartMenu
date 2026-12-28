@@ -99,16 +99,21 @@ static void actions_update_buttons (menu_t *menu) {
         }
     }
 
-    if (pressed.a) {
-        menu->actions.enter = true;
-    } else if (pressed.b) {
-        menu->actions.back = true;
-    } else if (pressed.r) {
-        menu->actions.options = true;
-    } else if (pressed.start) {
-        menu->actions.settings = true;
-    } else if (pressed.l || pressed.z) {
-        menu->actions.lz_context = true;
+    unsigned buttons =
+        (pressed.a     ? MENU_BUTTON_A     : 0) |
+        (pressed.b     ? MENU_BUTTON_B     : 0) |
+        (pressed.r     ? MENU_BUTTON_R     : 0) |
+        (pressed.start ? MENU_BUTTON_START : 0) |
+        (pressed.l     ? MENU_BUTTON_L     : 0) |
+        (pressed.z     ? MENU_BUTTON_Z     : 0);
+
+    switch (button_profile_action(menu->settings.button_profile, &menu->settings.custom_buttons, buttons)) {
+        case MENU_ACTION_ENTER: menu->actions.enter = true; break;
+        case MENU_ACTION_BACK: menu->actions.back = true; break;
+        case MENU_ACTION_OPTIONS: menu->actions.options = true; break;
+        case MENU_ACTION_SETTINGS: menu->actions.settings = true; break;
+        case MENU_ACTION_CONTEXT: menu->actions.lz_context = true; break;
+        default: break;
     }
 }
 

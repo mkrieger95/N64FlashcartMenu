@@ -15,6 +15,9 @@
 static bool show_message_reset_settings = false;
 static bool show_setting_change_confirmation;
 static bool show_setting_help;
+static bool show_custom_buttons;
+static unsigned custom_button_slot;
+static button_mapping_t custom_buttons_draft;
 static bool pending_pal60_enable;
 static bool pending_default_directory_reset;
 static int selected_settings_tab;
@@ -106,6 +109,66 @@ static void set_pal60_type (menu_t *menu, void *arg) {
     
     menu->settings.pal60_enabled = pal60_try_enable;
     settings_save(&menu->settings);
+}
+
+static void set_button_profile_type (menu_t *menu, void *arg) {
+    menu->settings.button_profile = button_profile_validate((int)(uintptr_t)arg);
+    settings_save(&menu->settings);
+}
+
+static void edit_custom_buttons (menu_t *menu, void *arg) {
+    (void)arg;
+    // Keep the active mapping until Apply, so navigation never changes mid-edit.
+    custom_buttons_draft = button_mapping_for_profile(BUTTON_PROFILE_CUSTOM, &menu->settings.custom_buttons);
+    custom_button_slot = 0;
+    show_custom_buttons = true;
+}
+
+static void process_custom_buttons (menu_t *menu) {
+    if (menu->actions.back) {
+        show_custom_buttons = false;
+        sound_play_effect(SFX_EXIT);
+    } else if (menu->actions.enter) {
+        if (button_mapping_valid(&custom_buttons_draft)) {
+            menu->settings.custom_buttons = custom_buttons_draft;
+            menu->settings.button_profile = BUTTON_PROFILE_CUSTOM;
+            settings_save(&menu->settings);
+            show_custom_buttons = false;
+            sound_play_effect(SFX_ENTER);
+        }
+    } else if (menu->actions.options) {
+        custom_buttons_draft = button_mapping_for_profile(BUTTON_PROFILE_DEFAULT, NULL);
+        sound_play_effect(SFX_SETTING);
+    } else if (menu->actions.go_up || menu->actions.go_down) {
+        custom_button_slot = (custom_button_slot + (menu->actions.go_up ? BUTTON_MAPPING_SLOTS - 1 : 1)) % BUTTON_MAPPING_SLOTS;
+        sound_play_effect(SFX_CURSOR);
+    } else if (menu->actions.go_left || menu->actions.go_right) {
+        button_mapping_cycle(&custom_buttons_draft, custom_button_slot, menu->actions.go_right ? 1 : -1);
+        sound_play_effect(SFX_SETTING);
+    }
+}
+
+static void draw_custom_buttons (void) {
+    static const char *labels[BUTTON_MAPPING_SLOTS] = {
+        "Confirm", "Back", "Options", "Settings", "Context", "Context (alternate)"
+    };
+    char rows[256] = {0};
+    size_t used = 0;
+    for (unsigned i = 0; i < BUTTON_MAPPING_SLOTS; ++i) {
+        int n = snprintf(rows + used, sizeof(rows) - used, "%s%s: %s^00\n",
+            i == custom_button_slot ? "^03> " : "  ", labels[i],
+            button_mapping_prompt(&custom_buttons_draft, i));
+        if (n < 0 || (size_t)n >= sizeof(rows) - used) break;
+        used += (size_t)n;
+    }
+    ui_components_messagebox_draw(
+        "Customize Menu Buttons\n\n"
+        "%s\n"
+        "Up/Down: Select | Left/Right: Swap\n"
+        PROMPT_ENTER ": Apply  " PROMPT_BACK ": Cancel\n"
+        PROMPT_OPTIONS ": Reset draft",
+        rows
+    );
 }
 
 static void set_wrap_file_list_scrolling_type (menu_t *menu, void *arg) {
@@ -309,6 +372,21 @@ static component_context_menu_t set_pal60_type_context_menu = {
     COMPONENT_CONTEXT_MENU_LIST_END,
 }};
 
+static int get_button_profile_current_selection (menu_t *menu) {
+    return button_profile_validate(menu->settings.button_profile);
+}
+
+static component_context_menu_t set_button_profile_context_menu = {
+    .get_default_selection = get_button_profile_current_selection,
+    .list = {
+        {.text = "Default", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_DEFAULT },
+        {.text = "Swap A / B", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_AB },
+        {.text = "Swap Start / R", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_MENU },
+        {.text = "Swap both", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_BOTH },
+        {.text = "Custom", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_CUSTOM },
+    COMPONENT_CONTEXT_MENU_LIST_END,
+}};
+
 static int get_wrap_file_list_scrolling_current_selection (menu_t *menu) {
     return menu->settings.wrap_file_list_scrolling ? 0 : 1;
 }
@@ -423,9 +501,13 @@ static const char *get_rom_autoload_value(menu_t *menu) {
 #endif
 
 static const settings_row_t general_settings[] = {
+    { "Button Profile", &set_button_profile_context_menu, NULL, NULL,
+      "Choose a preset or the saved Custom mapping. Prompts show the active buttons; directional controls stay the same." },
+    { "Customize Buttons", NULL, NULL, edit_custom_buttons,
+      "Assign A, B, R, Start, L and Z to menu actions. Left/right swaps buttons to prevent conflicts. Apply saves and activates Custom; Cancel discards changes." },
     { "Default Directory", NULL, get_default_directory_value, request_default_directory_reset,
-      "Set this from a folder in the browser using R and \"Set current directory as default\".\n"
-      "Press A here to reset it to / immediately." },
+      "Set this from a folder in the browser using " PROMPT_OPTIONS " and \"Set current directory as default\".\n"
+      "Press " PROMPT_ENTER " here to reset it to / immediately." },
     { "Use Saves Folder", &set_use_saves_folder_type_context_menu, NULL, NULL,
       "Store game saves in a Saves subfolder beside each ROM." },
     { "Wrap File List", &set_wrap_file_list_scrolling_context_menu, NULL, NULL,
@@ -472,7 +554,7 @@ static const settings_row_t system_settings[] = {
       "Changes PAL menu output from 50 Hz to 60 Hz. Unsupported TVs or video mods may show no picture." },
 #ifdef FEATURE_AUTOLOAD_ROM_ENABLED
     { "Autoload ROM", NULL, get_rom_autoload_value, NULL,
-      "Starts the configured ROM automatically at power-on unless Start is held." },
+      "Starts the configured ROM automatically at power-on unless " PROMPT_PHYSICAL_START " is held." },
     { "ROM Loading Bar", &set_loading_progress_bar_enabled_context_menu, NULL, NULL,
       "Show progress while copying a ROM into flashcart memory." },
 #else
@@ -545,6 +627,10 @@ static void populate_settings_list(menu_t *menu, const settings_tab_t *tab) {
 
 
 static void process (menu_t *menu) {
+    if (show_custom_buttons) {
+        process_custom_buttons(menu);
+        return;
+    }
     if (show_message_reset_settings) {
         if (menu->actions.enter) {
             settings_reset_to_defaults();
@@ -688,15 +774,15 @@ static void draw (menu_t *menu, surface_t *d) {
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
-        "A: Change\n"
-        "B: Exit"
+        PROMPT_ENTER ": Change\n"
+        PROMPT_BACK ": Exit"
     );
 
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
-        "R: Options\n"
-        "^%02XL|Z: Help^00",
+        PROMPT_OPTIONS ": Options\n"
+        "^%02X" PROMPT_CONTEXT ": Help^00",
         tab->rows[selected_settings_rows[selected_settings_tab]].description
             ? STL_DEFAULT
             : STL_GRAY
@@ -714,10 +800,12 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_context_menu_draw(&options_context_menu);
     }
 
-    if (show_message_reset_settings) {
+    if (show_custom_buttons) {
+        draw_custom_buttons();
+    } else if (show_message_reset_settings) {
         ui_components_messagebox_draw(
             "Reset settings?\n\n"
-            "A: Yes, B: Back"
+            PROMPT_ENTER ": Yes, " PROMPT_BACK ": Back"
         );
     } else if (show_setting_change_confirmation) {
         if (pending_pal60_enable) {
@@ -725,17 +813,17 @@ static void draw (menu_t *menu, surface_t *d) {
                 "Enable PAL60?\n\n"
                 "Video may be lost if the TV does not support 60 Hz PAL.\n"
                 "Edit menu/config.ini to recover.\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         } else if (pending_default_directory_reset) {
             ui_components_messagebox_draw(
                 "Reset the default directory to /?\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         } else {
             ui_components_messagebox_draw(
                 "Remove the background image?\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         }
     } else if (show_setting_help) {
@@ -743,7 +831,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "%s\n\n"
             "%s\n\n"
-            "L|Z: Close",
+            PROMPT_CONTEXT ": Close",
             row->label,
             row->description
         );
@@ -758,6 +846,7 @@ void view_settings_init (menu_t *menu) {
     show_message_reset_settings = false;
     show_setting_change_confirmation = false;
     show_setting_help = false;
+    show_custom_buttons = false;
     pending_pal60_enable = false;
     pending_default_directory_reset = false;
     settings_choices_menu = NULL;

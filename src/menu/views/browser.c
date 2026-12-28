@@ -739,21 +739,21 @@ static void draw (menu_t *menu, surface_t *d) {
 
     if (menu->load.rom_patch_selecting_rom && menu->browser.entry) {
         switch (menu->browser.entry->type) {
-            case ENTRY_TYPE_DIR: action = "A: Open folder"; break;
-            case ENTRY_TYPE_ROM: action = "A: Select ROM"; break;
-            default: action = "A: Choose a ROM"; break;
+            case ENTRY_TYPE_DIR: action = PROMPT_ENTER ": Open folder"; break;
+            case ENTRY_TYPE_ROM: action = PROMPT_ENTER ": Select ROM"; break;
+            default: action = PROMPT_ENTER ": Choose a ROM"; break;
         }
     } else if (menu->browser.entry) {
         switch (menu->browser.entry->type) {
-            case ENTRY_TYPE_DIR: action = "A: Enter"; break;
-            case ENTRY_TYPE_ROM: action = "A: Load"; break;
-            case ENTRY_TYPE_DISK: action = "A: Load"; break;
-            case ENTRY_TYPE_IMAGE: action = "A: Show"; break;
-            case ENTRY_TYPE_TEXT: action = "A: View"; break;
-            case ENTRY_TYPE_ROM_CHEAT: action = "A: Edit"; break;
-            case ENTRY_TYPE_MUSIC: action = "A: Play"; break;
-            case ENTRY_TYPE_ARCHIVE: action = "A: Open"; break;
-            default: action = "A: Info"; break;
+            case ENTRY_TYPE_DIR: action = PROMPT_ENTER ": Enter"; break;
+            case ENTRY_TYPE_ROM: action = PROMPT_ENTER ": Load"; break;
+            case ENTRY_TYPE_DISK: action = PROMPT_ENTER ": Load"; break;
+            case ENTRY_TYPE_IMAGE: action = PROMPT_ENTER ": Show"; break;
+            case ENTRY_TYPE_TEXT: action = PROMPT_ENTER ": View"; break;
+            case ENTRY_TYPE_ROM_CHEAT: action = PROMPT_ENTER ": Edit"; break;
+            case ENTRY_TYPE_MUSIC: action = PROMPT_ENTER ": Play"; break;
+            case ENTRY_TYPE_ARCHIVE: action = PROMPT_ENTER ": Open"; break;
+            default: action = PROMPT_ENTER ": Info"; break;
         }
     }
 
@@ -762,9 +762,9 @@ static void draw (menu_t *menu, surface_t *d) {
         ALIGN_LEFT, VALIGN_TOP,
         "%s\n"
         "%s\n"
-        "^%02XB: Back^00",
+        "^%02X" PROMPT_BACK ": Back^00",
         menu->browser.entries == 0 ? "" : action,
-        menu->load.rom_patch_selecting_rom ? "^00L|Z: Cancel patch^00" : "",
+        menu->load.rom_patch_selecting_rom ? "^00" PROMPT_CONTEXT ": Cancel patch^00" : "",
         path_is_root(menu->browser.directory) && !menu->load.rom_patch_selecting_rom
             ? STL_GRAY
             : STL_DEFAULT
@@ -773,8 +773,8 @@ static void draw (menu_t *menu, surface_t *d) {
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
-        "^%02XStart: Settings^00\n"
-        "^%02XR:  Options^00",
+        "^%02X" PROMPT_SETTINGS ": Settings^00\n"
+        "^%02X" PROMPT_OPTIONS ":  Options^00",
         menu->browser.entries == 0 ? STL_GRAY : STL_DEFAULT,
         menu->browser.entries == 0 ? STL_GRAY : STL_DEFAULT
     );
@@ -783,7 +783,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_CENTER, VALIGN_TOP,
-            "C-▼/▲ Fast Scroll | ◀ Tabs ▶ \n"
+            PROMPT_C_VERT " Fast Scroll | ◀ Tabs ▶ \n"
             "%s",
             ctime(&menu->current_time)
         );
@@ -791,7 +791,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_CENTER, VALIGN_TOP,
-            "C-▼/▲ Fast Scroll | ◀ Tabs ▶ \n"
+            PROMPT_C_VERT " Fast Scroll | ◀ Tabs ▶ \n"
             "\n"
         );
     }

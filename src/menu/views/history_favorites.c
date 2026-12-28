@@ -187,7 +187,7 @@ static void draw(menu_t *menu, surface_t *display) {
         ui_components_actions_bar_text_draw(
             STL_DEFAULT,
             ALIGN_LEFT, VALIGN_TOP,
-            "A: Load Game\n"
+            PROMPT_ENTER ": Load Game\n"
             "\n"
         );
         
@@ -195,7 +195,7 @@ static void draw(menu_t *menu, surface_t *display) {
             ui_components_actions_bar_text_draw(
                 STL_DEFAULT,
                 ALIGN_RIGHT, VALIGN_TOP,
-                "R: Remove item\n"
+                PROMPT_OPTIONS ": Remove item\n"
                 "\n"
             );
         }
