@@ -23,7 +23,13 @@ typedef enum {
     FR_NO_PATH,
     FR_INVALID_NAME
 } FRESULT;
+#define FS_FAT12 1
+#define FS_FAT16 2
+#define FS_FAT32 3
+#define FS_EXFAT 4
+
 typedef struct {
+    uint8_t fs_type;
     uint8_t wflag;
     uint16_t csize;
     DWORD n_fatent;

@@ -32,16 +32,37 @@ char *strip_fs_prefix(char *path) {
     return path;
 }
 
-bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes) {
-    if (!total_bytes || !free_bytes) return false;
+bool filesystem_get_info(filesystem_info_t *info) {
+    if (!info) return false;
+    *info = (filesystem_info_t){0};
 
     DWORD free_clusters = 0;
     FATFS *filesystem = NULL;
-    if (f_getfree("", &free_clusters, &filesystem) != FR_OK || !filesystem) return false;
+    if (f_getfree("", &free_clusters, &filesystem) != FR_OK || !filesystem ||
+        filesystem->n_fatent <= 2 || !filesystem->csize ||
+        free_clusters > filesystem->n_fatent - 2) {
+        return false;
+    }
 
+    switch (filesystem->fs_type) {
+        case FS_FAT12: info->type = "FAT12"; break;
+        case FS_FAT16: info->type = "FAT16"; break;
+        case FS_FAT32: info->type = "FAT32"; break;
+        case FS_EXFAT: info->type = "exFAT"; break;
+        default: info->type = "Unknown"; break;
+    }
     uint64_t cluster_size = (uint64_t)filesystem->csize * FF_MAX_SS;
-    *total_bytes = ((uint64_t)filesystem->n_fatent - 2) * cluster_size;
-    *free_bytes = (uint64_t)free_clusters * cluster_size;
+    info->total_bytes = ((uint64_t)filesystem->n_fatent - 2) * cluster_size;
+    info->free_bytes = (uint64_t)free_clusters * cluster_size;
+    return true;
+}
+
+bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes) {
+    if (!total_bytes || !free_bytes) return false;
+    filesystem_info_t info;
+    if (!filesystem_get_info(&info)) return false;
+    *total_bytes = info.total_bytes;
+    *free_bytes = info.free_bytes;
     return true;
 }
 
