@@ -40,6 +40,15 @@ int main(void) {
     expect_region(MARKET_NORTH_AMERICA, true, "Region-free", "global");
     expect_region(MARKET_JAPANESE, true, "Region-free", "global");
     expect_region((rom_destination_type_t)0, true, "Region-free", "global");
+    // Regional codes must match all four bytes, independently of filenames.
+    assert(rom_region_has_revisions("CZLE")); // Ocarina of Time (USA)
+    assert(rom_region_has_revisions("NZLP")); // Ocarina of Time (Europe)
+    assert(rom_region_has_revisions("NSMJ")); // Super Mario 64 (Japan)
+    assert(!rom_region_has_revisions("NSME")); // Super Mario 64 (USA)
+    assert(!rom_region_has_revisions("NTHP")); // Prototype-only revision excluded
+    assert(!rom_region_has_revisions("XXXX"));
+    const char raw_code[4] = {'N', 'K', '4', 'J'};
+    assert(rom_region_has_revisions(raw_code));
     puts("ROM region tests passed");
     return 0;
 }

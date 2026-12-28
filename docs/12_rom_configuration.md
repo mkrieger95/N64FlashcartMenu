@@ -18,6 +18,8 @@ The flags are conventional indicators for the declared market, not a verified co
 
 The flags are embedded in the menu at build time and do not require extra SD-card files or a checksum database.
 
+A **Rev 0**, **Rev 1**, etc. chip appears beside the market for regional game codes with multiple known revisions in the static Libretro / No-Intro 2026.11.14 catalog snapshot. It displays the version declared in the ROM header, including revision zero for original releases. Single-revision or uncatalogued codes have no chip; the header version remains available in Extra ROM Info. This is not checksum verification and hacks reusing a known game code may also display a chip. No SD-card scanning or database downloads are required.
+
 ### Homebrew Header
 The N64FlashcartMenu fully supports the [homebrew header](https://n64brew.dev/wiki/ROM_Header#Advanced_Homebrew_ROM_Header)
 ROM's that use this do not need to be in the internal database and are automatically setup using its suggested settings.

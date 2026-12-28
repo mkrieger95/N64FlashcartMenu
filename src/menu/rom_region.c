@@ -1,4 +1,5 @@
 #include "rom_region.h"
+#include <string.h>
 
 #define REGION(label, flag) ((rom_region_t){ label, "rom:/menu/sprites/region-" flag ".sprite" })
 
@@ -38,3 +39,35 @@ rom_region_t rom_region_get(rom_destination_type_t destination, bool region_free
 }
 
 #undef REGION
+
+/* Static regional game codes with multiple distinct catalogued revisions.
+ * Source: Libretro / No-Intro Nintendo - Nintendo 64 DAT, 2026.11.14.
+ * Group big-endian (.z64) records by four-character serial; untagged releases
+ * count as revision 0. Exclude prototype, beta, debug, demo, sample and test
+ * entries. Only retain groups with more than one distinct revision number.
+ * This is advisory metadata, not a checksum/identity verification.
+ */
+static const char multi_revision_codes[][4] = {
+    "CZLE", "CZLJ", "N9ME", "NAYE", "NBCE", "NBIE",
+    "NBKE", "NCTE", "NCUE", "NCWP", "ND3E", "NDME",
+    "NDYE", "NDYP", "NEPE", "NFXE", "NFXJ", "NG5J",
+    "NGSJ", "NISE", "NJ5J", "NK4J", "NKIE", "NKMJ",
+    "NKTJ", "NKTP", "NMFJ", "NMIS", "NMKE", "NMXE",
+    "NOBE", "NP4J", "NP6J", "NPAJ", "NPDE", "NPEJ",
+    "NPFJ", "NPOE", "NPOP", "NPSJ", "NREE", "NRSE",
+    "NRSP", "NRWE", "NSFE", "NSJJ", "NSMJ", "NSVE",
+    "NSWE", "NSYE", "NT2E", "NTFE", "NTHD", "NTHE",
+    "NTME", "NTUD", "NTUE", "NTUP", "NUTJ", "NW4E",
+    "NW4P", "NWDJ", "NWGE", "NWLE", "NWLP", "NWNE",
+    "NWRE", "NWRJ", "NWSJ", "NYWJ", "NZLP", "NZSJ",
+    "NZSP",
+};
+
+bool rom_region_has_revisions(const char game_code[4]) {
+    for (size_t i = 0; i < sizeof(multi_revision_codes) / sizeof(multi_revision_codes[0]); ++i) {
+        if (memcmp(game_code, multi_revision_codes[i], 4) == 0) {
+            return true;
+        }
+    }
+    return false;
+}

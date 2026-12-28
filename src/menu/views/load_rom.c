@@ -1413,7 +1413,8 @@ void view_load_rom_init (menu_t *menu) {
     if (!menu->settings.rom_autoload_enabled) {
 #endif
         ui_components_region_indicator_init(&region_indicator, rom_region_get(
-            menu->load.rom_info.destination_code, menu->load.rom_info.features.region_free));
+            menu->load.rom_info.destination_code, menu->load.rom_info.features.region_free),
+            menu->load.rom_info.game_code, menu->load.rom_info.version);
         current_metadata_image_index = 0;
         scan_metadata_images(menu);
         if (metadata_image_count > 0 && metadata_image_available[0] && metadata_image_embedded[0]) {
