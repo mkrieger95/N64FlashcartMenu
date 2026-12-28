@@ -231,7 +231,50 @@ static void test_combo_rom_save_failures (void) {
     }
 }
 
+static void test_save_recovery_blocks_blank_save(void) {
+    menu_t menu;
+    reset(&menu);
+    char root[] = "/tmp/save-recovery-XXXXXX";
+    TEST_ASSERT(mkdtemp(root) != NULL);
+    menu.load.rom_path = path_init(root, "game.z64");
+    menu.load.rom_info.save_type = SAVE_TYPE_EEPROM_4KBIT;
+
+    for (int folder = 0; folder < 2; folder++) {
+        menu.settings.use_saves_folder = folder != 0;
+        path_t *save = cart_load_n64_save_path(&menu, NULL);
+        char expected[256];
+        snprintf(expected, sizeof(expected), "%s/%sgame.sav", root, folder ? "saves/" : "");
+        TEST_CHECK(strcmp(path_get(save), expected) == 0);
+        if (folder) {
+            char directory[256];
+            snprintf(directory, sizeof(directory), "%s/saves", root);
+            TEST_ASSERT(mkdir(directory, 0700) == 0);
+        }
+        char backup[256];
+        snprintf(backup, sizeof(backup), "%s/%sgame.sav.scbak", root, folder ? "saves/" : "");
+        FILE *file = fopen(backup, "wb");
+        TEST_ASSERT(file != NULL);
+        TEST_CHECK(fputc(42, file) == 42);
+        TEST_CHECK(fclose(file) == 0);
+        calls[0] = '\0';
+        TEST_CHECK(cart_load_n64_save(&menu, NULL, NULL) == CART_LOAD_ERR_SAVE_RECOVERY);
+        TEST_CHECK(calls[0] == '\0');
+        TEST_CHECK(access(path_get(save), F_OK) != 0);
+        TEST_CHECK(access(backup, F_OK) == 0);
+        TEST_CHECK(unlink(backup) == 0);
+        if (folder) {
+            char directory[256];
+            snprintf(directory, sizeof(directory), "%s/saves", root);
+            TEST_CHECK(rmdir(directory) == 0);
+        }
+        path_free(save);
+    }
+    TEST_CHECK(rmdir(root) == 0);
+    finish(&menu);
+}
+
 TEST_LIST = {
+    {"interrupted save conversion blocks blank save creation", test_save_recovery_blocks_blank_save},
     {"disk region selects expected IPL and parameters", test_ipl_regions},
     {"missing hardware or IPL prevents setup", test_required_hardware_and_missing_ipl},
     {"callback failures stop DD setup", test_failed_callbacks_stop_setup},

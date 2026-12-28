@@ -41,3 +41,25 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+SAVE_CONVERTER_TEST := $(HOST_BUILD_DIR)/save_converter_test
+SAVE_CONVERTER_DEPS := tests/save_converter_test.c src/menu/save_converter.c \
+	src/menu/save_converter.h tests/stubs/fatfs/ff.h src/utils/fs.h tests/Makefile
+
+.PHONY: test-save-converter test-save-converter-sanitize
+test: test-save-converter
+test-sanitize: test-save-converter-sanitize
+
+test-save-converter: $(SAVE_CONVERTER_TEST)
+	$(SAVE_CONVERTER_TEST)
+
+test-save-converter-sanitize: $(SAVE_CONVERTER_TEST)_sanitize
+	$(SAVE_CONVERTER_TEST)_sanitize
+
+$(SAVE_CONVERTER_TEST): $(SAVE_CONVERTER_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/save_converter_test.c $(LDFLAGS) -o $@
+
+$(SAVE_CONVERTER_TEST)_sanitize: $(SAVE_CONVERTER_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/save_converter_test.c $(LDFLAGS) -o $@

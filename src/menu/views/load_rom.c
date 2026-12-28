@@ -1,5 +1,6 @@
 #include "../bookkeeping.h"
 #include "../cart_load.h"
+#include "../save_converter.h"
 #include "../datel_codes.h"
 #include "../rom_info.h"
 #include "../sound.h"
@@ -14,6 +15,8 @@ static bool show_extra_info_message = false;
 static bool show_advanced_info_message = false;
 static bool show_expansion_pak_warning = false;
 static bool show_shadow_cpak_warning;
+static bool show_save_conversion;
+static size_t conversion_source_size, conversion_target_size;
 static bool launch_without_shadow_cpak;
 static bool boot_without_cheats = false;
 static component_boxart_t *boxart;
@@ -857,6 +860,24 @@ static void process (menu_t *menu) {
         return;
     }
 
+    if (show_save_conversion) {
+        if (menu->actions.back) {
+            show_save_conversion = false;
+            sound_play_effect(SFX_EXIT);
+        } else if (menu->actions.enter && menu->next_mode == menu->mode) {
+            show_save_conversion = false;
+            path_t *path = cart_load_n64_save_path(menu, NULL);
+            save_convert_result_t result = save_converter_replace(path_get(path),
+                conversion_source_size, conversion_target_size);
+            path_free(path);
+            if (result != SAVE_CONVERT_OK) {
+                menu_show_error(menu, save_converter_error(result));
+                return;
+            }
+            menu->load_pending.rom_file = true;
+        }
+        return;
+    }
     if (show_expansion_pak_warning) {
         if (menu->actions.enter) {
             show_expansion_pak_warning = false;
@@ -1105,6 +1126,15 @@ static void draw (menu_t *menu, surface_t *d) {
                 "A: Continue anyway, B: Cancel\n"
             );
         }
+        if (show_save_conversion) {
+            ui_components_messagebox_draw(
+                "Padded save detected\n\n"
+                "%lu -> %lu bytes\n"
+                "Only empty trailing padding will be removed.\n"
+                "The original is kept as .scbak.\n\n"
+                "A: Convert and launch, B: Cancel",
+                (unsigned long)conversion_source_size, (unsigned long)conversion_target_size);
+        }
         if (show_shadow_cpak_warning) {
             ui_components_messagebox_draw(
                 "No Controller Pak was found in Controller 1.\n\n"
@@ -1166,6 +1196,31 @@ static void load (menu_t *menu) {
     debugf("Load ROM: load function called\n");
     cart_load_err_t err;
     bool shadow_cpak_prepared = false;
+
+    // Never modify a save during unattended startup. For manual launches,
+    // inspect the actual save path (including the configured saves folder).
+#ifdef FEATURE_AUTOLOAD_ROM_ENABLED
+    if (!menu->settings.rom_autoload_enabled)
+#endif
+    {
+        if (menu->next_mode != menu->mode) return;
+        conversion_target_size = cart_load_n64_save_size(menu);
+        if (conversion_target_size) {
+            path_t *path = cart_load_n64_save_path(menu, NULL);
+            save_convert_result_t result = save_converter_probe(path_get(path),
+                conversion_target_size, &conversion_source_size);
+            path_free(path);
+            if (result == SAVE_CONVERT_READY) {
+                show_save_conversion = true;
+                sound_play_effect(SFX_SETTING);
+                return;
+            }
+            if (result != SAVE_CONVERT_OK && result != SAVE_CONVERT_MISSING) {
+                menu_show_error(menu, save_converter_error(result));
+                return;
+            }
+        }
+    }
 
     if (!launch_without_shadow_cpak &&
         menu->settings.shadow_cpak_enabled &&
@@ -1355,6 +1410,7 @@ void view_load_rom_init (menu_t *menu) {
     }
     show_expansion_pak_warning = false;
     show_shadow_cpak_warning = false;
+    show_save_conversion = false;
     launch_without_shadow_cpak = false;
     boot_without_cheats = false;
 

@@ -46,6 +46,7 @@ typedef struct test_fatfs_file {
 #define f_size(fil) ((fil)->obj.objsize)
 #define f_tell(fil) ((fil)->fptr)
 FRESULT f_stat (const char *path, FILINFO *info);
+FRESULT f_rename (const char *old_path, const char *new_path);
 WCHAR ff_uni2oem (DWORD unicode, WORD codepage);
 FRESULT f_open (FIL *file, const char *path, uint8_t mode);
 FRESULT f_read (FIL *file, void *buffer, UINT bytes, UINT *read);
