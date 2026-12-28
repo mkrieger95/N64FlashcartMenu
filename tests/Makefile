@@ -41,3 +41,25 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+BUTTON_PROFILE_DEPS := tests/button_profiles_test.c src/menu/button_profiles.c src/menu/button_profiles.h \
+	src/menu/fonts.h src/menu/settings.c src/menu/settings.h src/menu/ini_parser.c src/menu/ini_parser.h \
+	tests/stubs/rdk.h tests/stubs/libdragon.h src/utils/fs.h src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-button-profiles test-button-profiles-sanitize
+test: test-button-profiles
+test-sanitize: test-button-profiles-sanitize
+
+test-button-profiles: $(HOST_BUILD_DIR)/button_profiles_test
+	$<
+
+test-button-profiles-sanitize: $(HOST_BUILD_DIR)/button_profiles_test_sanitize
+	$<
+
+$(HOST_BUILD_DIR)/button_profiles_test: $(BUTTON_PROFILE_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/button_profiles_test.c src/menu/button_profiles.c $(LDFLAGS) -o $@
+
+$(HOST_BUILD_DIR)/button_profiles_test_sanitize: $(BUTTON_PROFILE_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/button_profiles_test.c src/menu/button_profiles.c $(LDFLAGS) -o $@

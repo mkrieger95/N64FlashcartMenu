@@ -998,7 +998,7 @@ char *shadow_cpak_error_message(shadow_cpak_err_t error) {
         case SHADOW_CPAK_ERR_NO_PAK: return "No Controller Pak in configured physical controller port";
         case SHADOW_CPAK_ERR_RECOVERY_NO_PAK:
             return "Insert the original Controller Pak\n"
-                   "in Controller 1, then press A to retry.";
+                   "in Controller 1, then retry.";
         case SHADOW_CPAK_ERR_STATE: return "Shadow Controller Pak recovery state is invalid";
         case SHADOW_CPAK_ERR_PAK_MISMATCH: return "Insert the Controller Pak used for the pending recovery";
         case SHADOW_CPAK_ERR_GENERIC_SERIAL:

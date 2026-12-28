@@ -185,7 +185,7 @@ static void draw (menu_t *menu, surface_t *d) {
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
         "\n"
-        "B: Exit"
+        PROMPT_BACK ": Exit"
     );
 
     ui_components_actions_bar_text_draw(
@@ -200,7 +200,7 @@ static void draw (menu_t *menu, surface_t *d) {
             STL_DEFAULT,
             ALIGN_RIGHT, VALIGN_TOP,
             "\n"
-            "L|Z: Diagnostics"
+            PROMPT_CONTEXT ": Diagnostics"
         );
     }
 
@@ -237,7 +237,7 @@ static void draw (menu_t *menu, surface_t *d) {
         }
 
         ui_components_messagebox_draw(
-            "%s%sPress L|Z to return.\n\n",
+            "%s%sPress " PROMPT_CONTEXT " to return.\n\n",
             diagnostics_text,
             cart_type == CART_SC
                 ? "\nTo run hardware diagnostics, hold the flashcart button while powering on.\n\n"

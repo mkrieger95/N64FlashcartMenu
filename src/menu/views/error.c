@@ -57,8 +57,8 @@ static void draw (menu_t *menu, surface_t *d) {
             "Leave Controller Pak recovery?\n\n"
             "The changes from this Shadow Controller Pak session\n"
             "will not be saved.\n\n"
-            "A: Leave recovery\n"
-            "B: Keep waiting"
+            PROMPT_ENTER ": Leave recovery\n"
+            PROMPT_BACK ": Keep waiting"
         );
     } else if (menu->error_message) {
         ui_components_messagebox_draw(menu->error_message);
@@ -71,10 +71,10 @@ static void draw (menu_t *menu, surface_t *d) {
         ALIGN_LEFT, VALIGN_TOP,
         "%s",
         confirm_shadow_cpak_abandon
-            ? "A: Leave recovery\nB: Keep waiting"
+            ? PROMPT_ENTER ": Leave recovery\n" PROMPT_BACK ": Keep waiting"
             : shadow_cpak_recovery_pending(menu->storage_prefix)
-                ? "A: Retry recovery\nB: Leave recovery"
-                : "B: Back to browser"
+                ? PROMPT_ENTER ": Retry recovery\n" PROMPT_BACK ": Leave recovery"
+                : PROMPT_BACK ": Back to browser"
     );
 
     rdpq_detach_show();

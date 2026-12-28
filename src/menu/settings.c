@@ -10,6 +10,7 @@ static char *settings_path = NULL;
 
 static settings_t init = {
     .schema_revision = 1,
+    .button_profile = BUTTON_PROFILE_DEFAULT,
     .first_run = true,
     .pal60_enabled = false,
     .force_progressive_scan = false,
@@ -56,6 +57,7 @@ void settings_load (settings_t *settings) {
     ini_t *ini = ini_try_load(settings_path);
 
     settings->schema_revision = ini_get_int(ini, "menu", "schema_revision", init.schema_revision);
+    settings->button_profile = button_profile_validate(ini_get_int(ini, "menu", "button_profile", init.button_profile));
     settings->first_run = ini_get_bool(ini, "menu", "first_run", init.first_run);
     settings->pal60_enabled = ini_get_bool(ini, "menu", "pal60", init.pal60_enabled);
     settings->force_progressive_scan = ini_get_bool(ini, "menu", "force_progressive_scan", init.force_progressive_scan);
@@ -101,6 +103,7 @@ void settings_save (settings_t *settings) {
     ini_t *ini = ini_create();
 
     ini_set_int(ini, "menu", "schema_revision", settings->schema_revision);
+    ini_set_int(ini, "menu", "button_profile", button_profile_validate(settings->button_profile));
     ini_set_bool(ini, "menu", "first_run", settings->first_run);
     ini_set_bool(ini, "menu", "pal60", settings->pal60_enabled);
     ini_set_bool(ini, "menu", "force_progressive_scan", settings->force_progressive_scan);

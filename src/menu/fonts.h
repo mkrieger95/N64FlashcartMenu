@@ -7,6 +7,8 @@
 #ifndef FONTS_H__
 #define FONTS_H__
 
+#include <stdbool.h>
+
 /**
  * @brief Font type enumeration.
  * 
@@ -31,6 +33,7 @@ typedef enum {
     STL_ORANGE,      /**< Orange font style */
     STL_RED,         /**< Red font style */
     STL_GRAY,        /**< Gray font style */
+    STL_BUTTON_NEUTRAL, /**< Light gray N64 shoulder button style */
 } menu_font_style_t;
 
 /**
@@ -42,5 +45,8 @@ typedef enum {
  * @param custom_font_path Path to the custom font file.
  */
 void fonts_init(char *custom_font_path);
+
+/** True when the bundled font (with controller symbols) is in use. */
+bool fonts_have_button_glyphs(void);
 
 #endif /* FONTS_H__ */

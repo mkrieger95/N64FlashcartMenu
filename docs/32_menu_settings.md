@@ -5,13 +5,28 @@ If required, you can manually adjust the file (required for some advanced settin
 
 ### Using the Settings Editor
 
-Press `START` in the File Browser to open the settings menu, then select `Menu settings` to open the Settings Editor.
+With the default button profile, press `START` in the File Browser to open the settings menu, then select `Menu settings` to open the Settings Editor.
 
 - Use `C or D-Pad Left` and `C or D-Pad Right` to switch between the General, Browser, Audio, and System tabs. Builds with beta settings enabled also have a Beta tab for beta-only options.
 - Use `C or D-Pad Up` and `C or D-Pad Down` to select a setting.
 - Press `A` to review and confirm a setting change; press `B` to cancel.
 - Press `B` to return to the File Browser.
 - Press `R` to open Settings Options, where you can reset settings or remove the background.
+
+### Button Profile
+
+In General settings, select a menu control preset. The default is unchanged.
+
+| Profile | Confirm | Back | Options | Settings |
+| --- | --- | --- | --- | --- |
+| Default | A | B | R | Start |
+| Swap A / B | B | A | R | Start |
+| Swap Start / R | A | B | Start | R |
+| Swap both | B | A | Start | R |
+
+Directional controls and L/Z context actions remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
+
+The profile is stored in `sd:/menu/config.ini` under `[menu]` as `button_profile` (0–3). Missing or invalid values use Default. To recover the default controls without navigating settings, set this value to 0 and reboot.
 
 ### Show Hidden Files
 

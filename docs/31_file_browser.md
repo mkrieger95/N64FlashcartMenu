@@ -28,7 +28,7 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
    - Select the desired operation (delete, show properties, set as default, extract) and follow the on-screen prompts.
 
 3. **Viewing Settings menu**:
-   - Press the `Z` Button to display the menu.
+   - Press `START` (default profile) to display the menu. Alternate button profiles are available in Menu settings → General → Button Profile; follow the color-coded prompts for the active mapping.
 
 4. **Switching tabs**:
    - Press the `C-Right` and `C-Left` Buttons to switch between the file browser, favorites and history tabs.

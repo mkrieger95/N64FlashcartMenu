@@ -1205,8 +1205,8 @@ static void draw (menu_t *menu, surface_t *d) {
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
-        "A: %s\n"
-        "B: Exit\n",
+        PROMPT_ENTER ": %s\n"
+        PROMPT_BACK ": Exit\n",
         audioplayer_is_playing() ? "Pause" : audioplayer_is_finished() ? "Play again" : "Play"
     );
 
@@ -1220,7 +1220,7 @@ static void draw (menu_t *menu, surface_t *d) {
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
-        "R: %s\n",
+        PROMPT_OPTIONS ": %s\n",
         playback_mode_name[playback_mode]
     );
 

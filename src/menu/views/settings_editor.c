@@ -108,6 +108,11 @@ static void set_pal60_type (menu_t *menu, void *arg) {
     settings_save(&menu->settings);
 }
 
+static void set_button_profile_type (menu_t *menu, void *arg) {
+    menu->settings.button_profile = button_profile_validate((int)(uintptr_t)arg);
+    settings_save(&menu->settings);
+}
+
 static void set_wrap_file_list_scrolling_type (menu_t *menu, void *arg) {
     menu->settings.wrap_file_list_scrolling = (bool)(uintptr_t)(arg);
     settings_save(&menu->settings);
@@ -309,6 +314,20 @@ static component_context_menu_t set_pal60_type_context_menu = {
     COMPONENT_CONTEXT_MENU_LIST_END,
 }};
 
+static int get_button_profile_current_selection (menu_t *menu) {
+    return button_profile_validate(menu->settings.button_profile);
+}
+
+static component_context_menu_t set_button_profile_context_menu = {
+    .get_default_selection = get_button_profile_current_selection,
+    .list = {
+        {.text = "Default", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_DEFAULT },
+        {.text = "Swap A / B", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_AB },
+        {.text = "Swap Start / R", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_MENU },
+        {.text = "Swap both", .action = set_button_profile_type, .arg = (void *)(uintptr_t)BUTTON_PROFILE_SWAP_BOTH },
+    COMPONENT_CONTEXT_MENU_LIST_END,
+}};
+
 static int get_wrap_file_list_scrolling_current_selection (menu_t *menu) {
     return menu->settings.wrap_file_list_scrolling ? 0 : 1;
 }
@@ -423,9 +442,11 @@ static const char *get_rom_autoload_value(menu_t *menu) {
 #endif
 
 static const settings_row_t general_settings[] = {
+    { "Button Profile", &set_button_profile_context_menu, NULL, NULL,
+      "Choose the menu's confirm/back and settings/options button mapping. Prompts show the active buttons; direction and L/Z controls stay the same." },
     { "Default Directory", NULL, get_default_directory_value, request_default_directory_reset,
-      "Set this from a folder in the browser using R and \"Set current directory as default\".\n"
-      "Press A here to reset it to / immediately." },
+      "Set this from a folder in the browser using " PROMPT_OPTIONS " and \"Set current directory as default\".\n"
+      "Press " PROMPT_ENTER " here to reset it to / immediately." },
     { "Use Saves Folder", &set_use_saves_folder_type_context_menu, NULL, NULL,
       "Store game saves in a Saves subfolder beside each ROM." },
     { "Wrap File List", &set_wrap_file_list_scrolling_context_menu, NULL, NULL,
@@ -472,7 +493,7 @@ static const settings_row_t system_settings[] = {
       "Changes PAL menu output from 50 Hz to 60 Hz. Unsupported TVs or video mods may show no picture." },
 #ifdef FEATURE_AUTOLOAD_ROM_ENABLED
     { "Autoload ROM", NULL, get_rom_autoload_value, NULL,
-      "Starts the configured ROM automatically at power-on unless Start is held." },
+      "Starts the configured ROM automatically at power-on unless " PROMPT_PHYSICAL_START " is held." },
     { "ROM Loading Bar", &set_loading_progress_bar_enabled_context_menu, NULL, NULL,
       "Show progress while copying a ROM into flashcart memory." },
 #else
@@ -688,15 +709,15 @@ static void draw (menu_t *menu, surface_t *d) {
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_LEFT, VALIGN_TOP,
-        "A: Change\n"
-        "B: Exit"
+        PROMPT_ENTER ": Change\n"
+        PROMPT_BACK ": Exit"
     );
 
     ui_components_actions_bar_text_draw(
         STL_DEFAULT,
         ALIGN_RIGHT, VALIGN_TOP,
-        "R: Options\n"
-        "^%02XL|Z: Help^00",
+        PROMPT_OPTIONS ": Options\n"
+        "^%02X" PROMPT_CONTEXT ": Help^00",
         tab->rows[selected_settings_rows[selected_settings_tab]].description
             ? STL_DEFAULT
             : STL_GRAY
@@ -717,7 +738,7 @@ static void draw (menu_t *menu, surface_t *d) {
     if (show_message_reset_settings) {
         ui_components_messagebox_draw(
             "Reset settings?\n\n"
-            "A: Yes, B: Back"
+            PROMPT_ENTER ": Yes, " PROMPT_BACK ": Back"
         );
     } else if (show_setting_change_confirmation) {
         if (pending_pal60_enable) {
@@ -725,17 +746,17 @@ static void draw (menu_t *menu, surface_t *d) {
                 "Enable PAL60?\n\n"
                 "Video may be lost if the TV does not support 60 Hz PAL.\n"
                 "Edit menu/config.ini to recover.\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         } else if (pending_default_directory_reset) {
             ui_components_messagebox_draw(
                 "Reset the default directory to /?\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         } else {
             ui_components_messagebox_draw(
                 "Remove the background image?\n\n"
-                "A: Yes        B: No"
+                PROMPT_ENTER ": Yes        " PROMPT_BACK ": No"
             );
         }
     } else if (show_setting_help) {
@@ -743,7 +764,7 @@ static void draw (menu_t *menu, surface_t *d) {
         ui_components_messagebox_draw(
             "%s\n\n"
             "%s\n\n"
-            "L|Z: Close",
+            PROMPT_CONTEXT ": Close",
             row->label,
             row->description
         );
