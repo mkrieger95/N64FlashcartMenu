@@ -41,3 +41,48 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+FS_INFO_TEST := $(HOST_BUILD_DIR)/filesystem_info_test
+FS_INFO_SANITIZE := $(HOST_BUILD_DIR)/filesystem_info_test_sanitize
+FS_INFO_DEPS := tests/filesystem_info_test.c src/utils/fs.c src/utils/fs.h \
+	tests/stubs/fatfs/ff.h src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-filesystem-info test-filesystem-info-sanitize
+test: test-filesystem-info
+test-sanitize: test-filesystem-info-sanitize
+
+test-filesystem-info: $(FS_INFO_TEST)
+	$(FS_INFO_TEST)
+
+test-filesystem-info-sanitize: $(FS_INFO_SANITIZE)
+	$(FS_INFO_SANITIZE)
+
+$(FS_INFO_TEST): $(FS_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -Wno-sign-compare -O2 tests/filesystem_info_test.c src/utils/fs.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+$(FS_INFO_SANITIZE): $(FS_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -Wno-sign-compare -O1 $(SANITIZE_FLAGS) tests/filesystem_info_test.c src/utils/fs.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+HARDWARE_INFO_TEST := $(HOST_BUILD_DIR)/hardware_info_test
+HARDWARE_INFO_SANITIZE := $(HOST_BUILD_DIR)/hardware_info_test_sanitize
+HARDWARE_INFO_DEPS := tests/hardware_info_test.c src/utils/hardware_info.c src/utils/hardware_info.h src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-hardware-info test-hardware-info-sanitize
+test: test-hardware-info
+test-sanitize: test-hardware-info-sanitize
+
+test-hardware-info: $(HARDWARE_INFO_TEST)
+	$(HARDWARE_INFO_TEST)
+
+test-hardware-info-sanitize: $(HARDWARE_INFO_SANITIZE)
+	$(HARDWARE_INFO_SANITIZE)
+
+$(HARDWARE_INFO_TEST): $(HARDWARE_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/hardware_info_test.c src/utils/hardware_info.c $(LDFLAGS) -o $@
+
+$(HARDWARE_INFO_SANITIZE): $(HARDWARE_INFO_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/hardware_info_test.c src/utils/hardware_info.c $(LDFLAGS) -o $@

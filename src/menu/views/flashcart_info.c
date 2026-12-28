@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "views.h"
 #include "info_tabs.h"
 #include "../sound.h"
@@ -5,6 +7,8 @@
 #include <libcart/cart.h>
 
 static bool show_extra_info_message = false;
+static char sd_capacity[64];
+static char cart_version[24];
 
 
 static inline const char *format_boolean_type (bool bool_value) {
@@ -16,15 +20,14 @@ static const char *format_cart_type () {
     return name ? name : "Emulator?";
 }
 
-static const char *format_cart_version () {
+static void refresh_cart_version (void) {
     if (!flashcart_has_firmware_version()) {
-        return "Not available";
+        snprintf(cart_version, sizeof(cart_version), "Not available");
+        return;
     }
 
     flashcart_firmware_version_t version = flashcart_get_firmware_version();
-    static char buffer[16];
-    snprintf(buffer, sizeof(buffer), "%u.%u.%lu", version.major, version.minor, version.revision);
-    return buffer;
+    snprintf(cart_version, sizeof(cart_version), "%u.%u.%lu", version.major, version.minor, version.revision);
 }
 
 static const char *format_button_state (void) {
@@ -100,19 +103,19 @@ static void append_temperature (char *text, size_t text_size, size_t *used) {
     append_diagnostic_line(text, text_size, used, "Temperature", value);
 }
 
-static const char *format_sd_capacity(void) {
-    static char buffer[64];
+static void refresh_sd_capacity (menu_t *menu) {
     uint64_t total_bytes;
     uint64_t free_bytes;
-    if (!filesystem_capacity(&total_bytes, &free_bytes)) return "Unavailable";
-    snprintf(
-        buffer,
-        sizeof(buffer),
-        "%lu / %lu MiB",
-        (unsigned long)(free_bytes / (1024u * 1024u)),
-        (unsigned long)(total_bytes / (1024u * 1024u))
-    );
-    return buffer;
+    if (!menu->storage_prefix || strcmp(menu->storage_prefix, "sd:/") != 0 ||
+        !filesystem_capacity(&total_bytes, &free_bytes)) {
+        snprintf(sd_capacity, sizeof(sd_capacity), "Unavailable");
+        return;
+    }
+    char free_capacity[16];
+    char total_capacity[16];
+    filesystem_format_capacity(free_capacity, sizeof(free_capacity), free_bytes);
+    filesystem_format_capacity(total_capacity, sizeof(total_capacity), total_bytes);
+    snprintf(sd_capacity, sizeof(sd_capacity), "%s / %s", free_capacity, total_capacity);
 }
 
 static void process (menu_t *menu) {
@@ -167,8 +170,8 @@ static void draw (menu_t *menu, surface_t *d) {
         "  Button:      \t%s.\n"
         "  Diagnostics: \t%s.\n",
         format_cart_type(),
-        format_sd_capacity(),
-        format_cart_version(),
+        sd_capacity,
+        cart_version,
         format_boolean_type(flashcart_has_feature(FLASHCART_FEATURE_64DD)),
         format_boolean_type(flashcart_has_feature(FLASHCART_FEATURE_RTC)),
         format_boolean_type(flashcart_has_feature(FLASHCART_FEATURE_USB)),
@@ -251,6 +254,8 @@ static void draw (menu_t *menu, surface_t *d) {
 
 void view_flashcart_info_init (menu_t *menu) {
     show_extra_info_message = false;
+    refresh_sd_capacity(menu);
+    refresh_cart_version();
 }
 
 void view_flashcart_info_display (menu_t *menu, surface_t *display) {

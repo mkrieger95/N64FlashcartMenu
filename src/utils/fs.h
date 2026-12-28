@@ -91,8 +91,22 @@ bool file_allocate(char *path, size_t size);
  */
 bool file_fill(char *path, uint8_t value);
 
+/** @brief Information about the mounted SD filesystem (usable data area). */
+typedef struct {
+    const char *type;
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+} filesystem_info_t;
+
+/** @brief Read filesystem type and capacity; clears info on failure. */
+bool filesystem_get_info(filesystem_info_t *info);
+
 /** @brief Get total and free bytes for the mounted SD filesystem. */
 bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes);
+
+/** @brief Format bytes with automatic decimal (SI) units and one decimal place.
+ * Values under 1000 bytes are shown as whole bytes. */
+void filesystem_format_capacity(char *buffer, size_t size, uint64_t bytes);
 
 /**
  * @brief Check if a file has one of the specified extensions.

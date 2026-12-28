@@ -10,6 +10,9 @@
 #define BUILD_TIMESTAMP "Unknown"
 #endif
 
+const char *view_credits_menu_version(void) { return MENU_VERSION; }
+const char *view_credits_build_timestamp(void) { return BUILD_TIMESTAMP; }
+
 static sys_version_t sdk_version = {0};
 static bool show_oss_lib_info_message = false;
 

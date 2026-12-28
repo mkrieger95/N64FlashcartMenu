@@ -129,6 +129,8 @@ void view_music_player_display(menu_t *menu, surface_t *display);
  * @param menu Pointer to the menu structure.
  */
 void view_credits_init(menu_t *menu);
+const char *view_credits_menu_version(void);
+const char *view_credits_build_timestamp(void);
 
 /**
  * @brief Display the credits view.

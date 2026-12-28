@@ -32,17 +32,68 @@ char *strip_fs_prefix(char *path) {
     return path;
 }
 
-bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes) {
-    if (!total_bytes || !free_bytes) return false;
+bool filesystem_get_info(filesystem_info_t *info) {
+    if (!info) return false;
+    *info = (filesystem_info_t){0};
 
     DWORD free_clusters = 0;
     FATFS *filesystem = NULL;
-    if (f_getfree("", &free_clusters, &filesystem) != FR_OK || !filesystem) return false;
+    if (f_getfree("", &free_clusters, &filesystem) != FR_OK || !filesystem ||
+        filesystem->n_fatent <= 2 || !filesystem->csize ||
+        free_clusters > filesystem->n_fatent - 2) {
+        return false;
+    }
 
+    switch (filesystem->fs_type) {
+        case FS_FAT12: info->type = "FAT12"; break;
+        case FS_FAT16: info->type = "FAT16"; break;
+        case FS_FAT32: info->type = "FAT32"; break;
+        case FS_EXFAT: info->type = "exFAT"; break;
+        default: info->type = "Unknown"; break;
+    }
     uint64_t cluster_size = (uint64_t)filesystem->csize * FF_MAX_SS;
-    *total_bytes = ((uint64_t)filesystem->n_fatent - 2) * cluster_size;
-    *free_bytes = (uint64_t)free_clusters * cluster_size;
+    info->total_bytes = ((uint64_t)filesystem->n_fatent - 2) * cluster_size;
+    info->free_bytes = (uint64_t)free_clusters * cluster_size;
     return true;
+}
+
+bool filesystem_capacity(uint64_t *total_bytes, uint64_t *free_bytes) {
+    if (!total_bytes || !free_bytes) return false;
+    filesystem_info_t info;
+    if (!filesystem_get_info(&info)) return false;
+    *total_bytes = info.total_bytes;
+    *free_bytes = info.free_bytes;
+    return true;
+}
+
+void filesystem_format_capacity(char *buffer, size_t size, uint64_t bytes) {
+    static const char *const units[] = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
+    uint64_t divisor = 1;
+    size_t unit = 0;
+    const size_t last_unit = sizeof(units) / sizeof(units[0]) - 1;
+    while (unit < last_unit && bytes / divisor >= 1000) {
+        divisor *= 1000;
+        unit++;
+    }
+
+    if (unit == 0) {
+        snprintf(buffer, size, "%u B", (unsigned)bytes);
+        return;
+    }
+
+    /* Round using integer arithmetic; the largest divisor is 10^18, so
+       scaling its remainder by ten and adding half cannot overflow. */
+    unsigned whole = (unsigned)(bytes / divisor);
+    unsigned tenths = (unsigned)(((bytes % divisor) * 10 + divisor / 2) / divisor);
+    if (tenths == 10) {
+        whole++;
+        tenths = 0;
+    }
+    if (whole == 1000 && unit < last_unit) {
+        whole = 1;
+        unit++;
+    }
+    snprintf(buffer, size, "%u.%u %s", whole, tenths, units[unit]);
 }
 
 /**

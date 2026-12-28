@@ -4,7 +4,7 @@
 static const char *info_tabs[] = {
     "Menu Info",
     "Flashcart Info",
-    "N64 Info",
+    "Hardware Info",
 };
 
 #endif
