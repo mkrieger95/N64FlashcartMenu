@@ -1291,7 +1291,6 @@ static bool loading_tick (menu_t *menu) {
             audioplayer_err_t err = audioplayer_init();
             if (err != AUDIOPLAYER_OK) {
                 menu_show_error(menu, convert_error_message(err));
-                audioplayer_deinit();
                 return false;
             }
             loading_step++;
@@ -1303,7 +1302,6 @@ static bool loading_tick (menu_t *menu) {
             path_free(path);
             if (err != AUDIOPLAYER_OK) {
                 menu_show_error(menu, convert_error_message(err));
-                audioplayer_deinit();
                 return false;
             }
             loading_step++;
@@ -1377,6 +1375,9 @@ void view_music_player_display (menu_t *menu, surface_t *display) {
             }
             player_state = PLAYER_READY;
             cover_first_load = false;
+        }
+        if (menu->next_mode != MENU_MODE_MUSIC_PLAYER) {
+            deinit();
         }
         return;
     }

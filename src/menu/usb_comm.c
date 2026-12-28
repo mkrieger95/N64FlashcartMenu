@@ -17,6 +17,7 @@
 
 #include "sound.h"
 #include "usb_comm.h"
+#include "utils/stream_file.h"
 #include "utils/utils.h"
 #include "views/views.h"
 
@@ -143,6 +144,10 @@ static void command_receive_file (menu_t *menu) {
 
     if (usb_comm_read_string(length, sizeof(length), '@')) {
         return usb_comm_send_error("Invalid file length argument\n");
+    }
+
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
+        return usb_comm_send_error("Storage is busy streaming a file or archive\n");
     }
 
     path_t *path = path_init(menu->storage_prefix, buffer);
@@ -371,8 +376,8 @@ static void command_put_file (menu_t *menu) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    // FatFs does not prevent changes to an open file, thus no changes are permitted while an archive is open
-    if (menu->browser.archive) {
+    // FatFs does not reliably protect open files from mutation.
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 
@@ -477,7 +482,7 @@ static void command_delete (menu_t *menu) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    if (menu->browser.archive) {
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 
@@ -504,7 +509,7 @@ static void command_rename (menu_t *menu) {
         return usb_comm_send_result(FR_INVALID_PARAMETER);
     }
 
-    if (menu->browser.archive) {
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
         return usb_comm_send_result(FR_LOCKED);
     }
 

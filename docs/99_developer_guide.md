@@ -154,7 +154,7 @@ The commands from `list-dir` to `free-space` are the file commands. These rules 
 * `free-space` gives one line: `<total bytes> <free bytes>`.
 * The browser reloads the directory after `make-dir`, `delete` and `rename`.
 * `put-file` does not reload the browser, because one file can use many commands. To show a new file, write it with a temporary name and then use `rename`.
-* `put-file`, `delete` and `rename` give the result code 16 (`FR_LOCKED`) while the browser has an archive open.
+* `put-file`, `delete` and `rename` give the result code 16 (`FR_LOCKED`) while an archive is open or a menu file stream (audio, image decoding or background cache restoration) is active. The legacy `send-file` command returns a text error in the same circumstances. The lock applies to all targets, including parent directories; read-only USB commands remain available. Exit the music player or let image loading finish before retrying.
 
 
 ### How to deploy and/or debug to other flashcarts/emulators

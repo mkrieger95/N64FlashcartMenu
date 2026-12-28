@@ -11,6 +11,7 @@
 #include "../ui_components/constants.h"
 #include "../zip_entry_count.h"
 #include "utils/fs.h"
+#include "utils/stream_file.h"
 #include "views.h"
 #include "../sound.h"
 
@@ -496,6 +497,11 @@ static void show_properties (menu_t *menu, void *arg) {
 }
 
 static void delete_entry (menu_t *menu, void *arg) {
+    if (stream_file_mutation_blocked(menu->browser.archive)) {
+        menu_show_error(menu, "Storage is busy streaming a file\nPlease try again after loading finishes");
+        return;
+    }
+
     path_t *path = path_clone_push(menu->browser.directory, menu->browser.entry->name);
 
     if (remove(path_get(path))) {

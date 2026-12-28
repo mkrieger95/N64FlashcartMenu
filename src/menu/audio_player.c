@@ -17,6 +17,7 @@
 #include "id3_parser.h"
 #include "sound.h"
 #include "utils/fs.h"
+#include "utils/stream_file.h"
 #include "utils/utils.h"
 
 #define MINIMP3_IMPLEMENTATION
@@ -256,8 +257,7 @@ static void track_unload (audio_track_t *t) {
              * We close the FILE handle ourselves below. */
         }
         if (t->f) {
-            fclose(t->f);
-            t->f = NULL;
+            stream_file_close(&t->f);
         }
     }
     free(t->filebuf);
@@ -275,16 +275,14 @@ static audioplayer_err_t track_load_mp3 (audio_track_t *t, int id3_flags) {
         mp3_fill_buffer(t);
 
         if (ferror(t->f)) {
-            fclose(t->f);
-            t->f = NULL;
+            stream_file_close(&t->f);
             return AUDIOPLAYER_ERR_IO;
         }
 
         size_t id3v2_skip = mp3dec_skip_id3v2((const uint8_t *)(t->buffer_ptr), t->buffer_left);
         if (id3v2_skip > 0) {
             if (fseek(t->f, (-t->buffer_left) + id3v2_skip, SEEK_CUR)) {
-                fclose(t->f);
-                t->f = NULL;
+                stream_file_close(&t->f);
                 return AUDIOPLAYER_ERR_IO;
             }
             mp3_reset_decoder(t);
@@ -311,8 +309,7 @@ static audioplayer_err_t track_load_mp3 (audio_track_t *t, int id3_flags) {
         t->buffer_left -= t->info.frame_bytes;
     }
 
-    fclose(t->f);
-    t->f = NULL;
+    stream_file_close(&t->f);
     return AUDIOPLAYER_ERR_INVALID_FILE;
 }
 
@@ -322,8 +319,7 @@ static audioplayer_err_t track_load_flac (audio_track_t *t, int id3_flags) {
     /* Verify FLAC magic bytes */
     uint8_t magic[4];
     if (fread(magic, 1, 4, t->f) != 4 || memcmp(magic, "fLaC", 4) != 0) {
-        fclose(t->f);
-        t->f = NULL;
+        stream_file_close(&t->f);
         return AUDIOPLAYER_ERR_INVALID_FILE;
     }
     fseek(t->f, 0, SEEK_SET);
@@ -332,8 +328,7 @@ static audioplayer_err_t track_load_flac (audio_track_t *t, int id3_flags) {
      * this pointer internally. */
     t->flac_io = malloc(sizeof(flac_io_t));
     if (!t->flac_io) {
-        fclose(t->f);
-        t->f = NULL;
+        stream_file_close(&t->f);
         return AUDIOPLAYER_ERR_OUT_OF_MEM;
     }
     t->flac_io->f = t->f;
@@ -346,8 +341,7 @@ static audioplayer_err_t track_load_flac (audio_track_t *t, int id3_flags) {
     if (!t->flac) {
         free(t->flac_io);
         t->flac_io = NULL;
-        fclose(t->f);
-        t->f = NULL;
+        stream_file_close(&t->f);
         return AUDIOPLAYER_ERR_INVALID_FILE;
     }
 
@@ -357,8 +351,7 @@ static audioplayer_err_t track_load_flac (audio_track_t *t, int id3_flags) {
         t->flac = NULL;
         free(t->flac_io);
         t->flac_io = NULL;
-        fclose(t->f);
-        t->f = NULL;
+        stream_file_close(&t->f);
         return AUDIOPLAYER_ERR_INVALID_FILE;
     }
 
@@ -392,7 +385,7 @@ static audioplayer_err_t track_load (audio_track_t *t, char *path, int id3_flags
     memset(t, 0, sizeof(*t));
     t->format = detect_format(path);
 
-    if ((t->f = fopen(path, "rb")) == NULL) {
+    if ((t->f = stream_file_open(path)) == NULL) {
         return AUDIOPLAYER_ERR_IO;
     }
 
@@ -409,8 +402,7 @@ static audioplayer_err_t track_load (audio_track_t *t, char *path, int id3_flags
 
     struct stat st;
     if (fstat(fileno(t->f), &st)) {
-        fclose(t->f);
-        t->f = NULL;
+        stream_file_close(&t->f);
         return AUDIOPLAYER_ERR_IO;
     }
     t->file_size = st.st_size;

@@ -9,8 +9,8 @@ HOST_FLAGS := -std=gnu11 -Wall -Wextra -Werror -g -Itests/stubs -Isrc -isystem s
 SANITIZE_FLAGS := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 
 .PHONY: test test-sanitize
-test: test-ed64-pro
-test-sanitize: test-ed64-pro-sanitize
+test: test-ed64-pro test-stream-file
+test-sanitize: test-ed64-pro-sanitize test-stream-file-sanitize
 
 include tests/ed64_pro/host.mk
 
@@ -41,3 +41,22 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+STREAM_FILE_TEST := $(HOST_BUILD_DIR)/stream_file_test
+STREAM_FILE_SANITIZE := $(HOST_BUILD_DIR)/stream_file_test_sanitize
+STREAM_FILE_DEPS := tests/stream_file_test.c src/utils/stream_file.c src/utils/stream_file.h src/libs/acutest/acutest.h tests/Makefile
+
+.PHONY: test-stream-file test-stream-file-sanitize
+test-stream-file: $(STREAM_FILE_TEST)
+	$(STREAM_FILE_TEST)
+
+test-stream-file-sanitize: $(STREAM_FILE_SANITIZE)
+	$(STREAM_FILE_SANITIZE)
+
+$(STREAM_FILE_TEST): $(STREAM_FILE_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 tests/stream_file_test.c src/utils/stream_file.c $(LDFLAGS) -o $@
+
+$(STREAM_FILE_SANITIZE): $(STREAM_FILE_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) tests/stream_file_test.c src/utils/stream_file.c $(LDFLAGS) -o $@

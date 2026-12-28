@@ -11,6 +11,7 @@
 #include <coroutine.h>
 #include "libs/tjpgd/tjpgd.h"
 #include "jpeg_decoder.h"
+#include "utils/stream_file.h"
 
 #define JPEG_WORK_SIZE 4096
 #define JPEG_COROUTINE_STACK_SIZE 4096
@@ -66,7 +67,7 @@ static void jpeg_decoder_deinit (bool free_image) {
     if (decoder == NULL) return;
 
     if (decoder->coroutine != NULL) coro_destroy(decoder->coroutine);
-    if (decoder->f != NULL) fclose(decoder->f);
+    stream_file_close(&decoder->f);
     free(decoder->mem_buf);
     free(decoder->work_buf);
     if (free_image && decoder->image != NULL) {
@@ -267,7 +268,7 @@ static jpeg_err_t jpeg_decoder_start_file (char *path, int max_width, int max_he
     if (err != JPEG_OK) return err;
 
     decoder->output_buffer = output_buffer;
-    decoder->f = fopen(path, "rb");
+    decoder->f = stream_file_open(path);
     if (decoder->f == NULL) {
         jpeg_decoder_deinit(false);
         return JPEG_ERR_NO_FILE;
