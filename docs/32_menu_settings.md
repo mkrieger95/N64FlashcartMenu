@@ -24,7 +24,7 @@ In General settings, select a menu control preset. The default is unchanged.
 | Swap Start / R | A | B | Start | R |
 | Swap both | B | A | Start | R |
 
-Directional controls and L/Z context actions remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
+Directional controls and L/Z context actions remain unchanged. Startup autoload bypass still uses physical Start. The menu shows color-coded controller prompts matching the selected profile: dark blue A, green B, red S (Start), yellow C directions, and neutral L/R/Z. Custom fonts use bracketed button labels for compatibility.
 
 The profile is stored in `sd:/menu/config.ini` under `[menu]` as `button_profile` (0–3). Missing or invalid values use Default. To recover the default controls without navigating settings, set this value to 0 and reboot.
 

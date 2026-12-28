@@ -31,6 +31,7 @@ static void load_default_font (char *custom_font_path) {
     rdpq_font_style(default_font, STL_GRAY, &((rdpq_fontstyle_t) { .color = RGBA32(0xA0, 0xA0, 0xA0, 0xFF) }));
 
     rdpq_font_style(default_font, STL_BUTTON_NEUTRAL, &((rdpq_fontstyle_t) { .color = RGBA32(0xDC, 0xDC, 0xDC, 0xFF) }));
+    rdpq_font_style(default_font, STL_BUTTON_A, &((rdpq_fontstyle_t) { .color = RGBA32(0x31, 0x5D, 0xCF, 0xFF) }));
     rdpq_text_register_font(FNT_DEFAULT, default_font);
 }
 

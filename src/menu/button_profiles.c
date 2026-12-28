@@ -62,7 +62,7 @@ static void append_button(prompt_output_t *out, unsigned button, unsigned previo
     const char *symbol;
     unsigned color;
     switch (button) {
-        case MENU_BUTTON_A: symbol = glyphs ? "Ⓐ" : "[A]"; color = STL_BLUE; break;
+        case MENU_BUTTON_A: symbol = glyphs ? "Ⓐ" : "[A]"; color = STL_BUTTON_A; break;
         case MENU_BUTTON_B: symbol = glyphs ? "Ⓑ" : "[B]"; color = STL_GREEN; break;
         case MENU_BUTTON_START: symbol = glyphs ? "Ⓢ" : "[Start]"; color = STL_RED; break;
         case MENU_BUTTON_R: symbol = glyphs ? "Ⓡ" : "[R]"; color = STL_BUTTON_NEUTRAL; break;

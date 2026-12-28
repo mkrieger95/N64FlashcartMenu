@@ -47,20 +47,20 @@ static void expect_prompt(const char *input, button_profile_t profile, unsigned 
 }
 
 static void test_prompts(void) {
-    expect_prompt(PROMPT_ENTER " Load " PROMPT_BACK " Back", BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true, "^02Ⓐ^00 Load ^01Ⓑ^00 Back");
-    expect_prompt(PROMPT_ENTER " Load " PROMPT_BACK " Back", BUTTON_PROFILE_SWAP_AB, STL_DEFAULT, true, "^01Ⓑ^00 Load ^02Ⓐ^00 Back");
+    expect_prompt(PROMPT_ENTER " Load " PROMPT_BACK " Back", BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true, "^08Ⓐ^00 Load ^01Ⓑ^00 Back");
+    expect_prompt(PROMPT_ENTER " Load " PROMPT_BACK " Back", BUTTON_PROFILE_SWAP_AB, STL_DEFAULT, true, "^01Ⓑ^00 Load ^08Ⓐ^00 Back");
     expect_prompt(PROMPT_OPTIONS " " PROMPT_SETTINGS, BUTTON_PROFILE_SWAP_MENU, STL_DEFAULT, true, "^05Ⓢ^00 ^07Ⓡ^00");
     expect_prompt(PROMPT_OPTIONS " " PROMPT_SETTINGS, BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true, "^07Ⓡ^00 ^05Ⓢ^00");
     expect_prompt(PROMPT_CONTEXT " " PROMPT_C_VERT, BUTTON_PROFILE_SWAP_BOTH, STL_DEFAULT, true, "^07Ⓛ^00/^07Ⓩ^00 ^03C▼/▲^00");
     expect_prompt(PROMPT_PHYSICAL_START, BUTTON_PROFILE_SWAP_BOTH, STL_DEFAULT, true, "^05Ⓢ^00");
     expect_prompt("^06" PROMPT_ENTER "^00 " PROMPT_BACK, BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true, "^06^06Ⓐ^06^00 ^01Ⓑ^00");
-    expect_prompt("^^06" PROMPT_ENTER, BUTTON_PROFILE_DEFAULT, STL_ORANGE, true, "^^06^02Ⓐ^04");
+    expect_prompt("^^06" PROMPT_ENTER, BUTTON_PROFILE_DEFAULT, STL_ORANGE, true, "^^06^08Ⓐ^04");
     expect_prompt(PROMPT_ENTER, BUTTON_PROFILE_SWAP_AB, STL_GRAY, false, "^06[B]^06");
     expect_prompt(PROMPT_CONTEXT " " PROMPT_SETTINGS " " PROMPT_C_VERT, BUTTON_PROFILE_DEFAULT, STL_DEFAULT, false, "^07[L]^00/^07[Z]^00 ^05[Start]^00 ^03C-U/D^00");
     expect_prompt("A: filename ^00", BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true, "A: filename ^00");
     char tiny[4];
     TEST_CHECK(button_prompts_expand(tiny, sizeof(tiny), PROMPT_ENTER, 2, BUTTON_PROFILE_DEFAULT, STL_DEFAULT, true) == 9);
-    TEST_CHECK(strcmp(tiny, "^02") == 0);
+    TEST_CHECK(strcmp(tiny, "^08") == 0);
     char one[1] = {1};
     TEST_CHECK(button_prompts_expand(one, sizeof(one), PROMPT_BACK, 2, BUTTON_PROFILE_DEFAULT, STL_DEFAULT, false) == 9);
     TEST_CHECK(one[0] == 0);

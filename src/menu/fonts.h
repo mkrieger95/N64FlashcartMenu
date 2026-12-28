@@ -34,6 +34,7 @@ typedef enum {
     STL_RED,         /**< Red font style */
     STL_GRAY,        /**< Gray font style */
     STL_BUTTON_NEUTRAL, /**< Light gray N64 shoulder button style */
+    STL_BUTTON_A,       /**< Dark blue N64 A button style */
 } menu_font_style_t;
 
 /**
