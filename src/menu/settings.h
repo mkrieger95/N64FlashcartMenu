@@ -62,6 +62,9 @@ typedef struct {
     /** @brief Wrap file list scrolling (infinite/circular navigation) */
     bool wrap_file_list_scrolling;
 
+    /** @brief Use the optional cover-art grid in the file browser. */
+    bool browser_cover_grid;
+
     /** @brief Enable Background music */
     bool bgm_enabled;
 

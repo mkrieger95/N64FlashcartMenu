@@ -41,3 +41,25 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+COVER_GRID_TEST := $(HOST_BUILD_DIR)/browser_cover_grid_test
+COVER_GRID_SANITIZE := $(HOST_BUILD_DIR)/browser_cover_grid_test_sanitize
+COVER_GRID_DEPS := tests/browser_cover_grid_test.c src/menu/browser_cover_grid.h tests/Makefile
+
+.PHONY: test-cover-grid test-cover-grid-sanitize
+test: test-cover-grid
+test-sanitize: test-cover-grid-sanitize
+
+test-cover-grid: $(COVER_GRID_TEST)
+	$(COVER_GRID_TEST)
+
+test-cover-grid-sanitize: $(COVER_GRID_SANITIZE)
+	$(COVER_GRID_SANITIZE)
+
+$(COVER_GRID_TEST): $(COVER_GRID_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O2 $< $(LDFLAGS) -o $@
+
+$(COVER_GRID_SANITIZE): $(COVER_GRID_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) -O1 $(SANITIZE_FLAGS) $< $(LDFLAGS) -o $@

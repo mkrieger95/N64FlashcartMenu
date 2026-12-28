@@ -14,6 +14,17 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
 - **Switching tabs**: Switch between the file browser, favorites and history tabs.
 - **Hide (system) files and folders**: Hides specific files/folders from view. See [menu settings documentation](./32_menu_settings.md#show-hidden-files).
 
+### Cover grid
+
+Press **L or Z** in the file browser to switch between the classic list and the optional cover grid. The choice is saved and can also be changed in **Menu Settings → Browser → Browser View**. List view remains the default.
+
+- Move between tiles with the D-pad or Control Stick; use C-Up/C-Down to move a page and C-Left/C-Right to switch tabs.
+- A, B, R and Start keep their normal file browser actions. Selection is preserved when switching views.
+- The grid displays eight entries with an Expansion Pak and four with a Jumper Pak. Page and entry counters indicate your position.
+- Front cover PNGs are resolved from the same SD-card metadata directories (including the legacy boxart directory) as the ROM information screen. Missing, corrupt or unsupported art uses a labeled file-type tile. Embedded ZIP metadata art remains available in the ROM information screen.
+- Only visible covers are loaded, one at a time, after navigation settles. No downloads, library-wide scans or generated cover files are required.
+- ZIP archive contents and ROM patch selection temporarily use the classic list. Returning to ordinary browsing restores your chosen view.
+
 ### Usage Instructions
 
 <!-- Maybe all the Control pages could be merged into this section? -->
@@ -28,7 +39,7 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
    - Select the desired operation (delete, show properties, set as default, extract) and follow the on-screen prompts.
 
 3. **Viewing Settings menu**:
-   - Press the `Z` Button to display the menu.
+   - Press the `Start` Button to display the settings menu.
 
 4. **Switching tabs**:
    - Press the `C-Right` and `C-Left` Buttons to switch between the file browser, favorites and history tabs.

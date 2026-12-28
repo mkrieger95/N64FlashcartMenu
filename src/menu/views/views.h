@@ -47,6 +47,7 @@ void view_browser_init(menu_t *menu);
  * @param display Pointer to the display surface.
  */
 void view_browser_display(menu_t *menu, surface_t *display);
+void view_browser_free_cover_grid(void);
 
 /**
  * @brief Initialize the file info view.
