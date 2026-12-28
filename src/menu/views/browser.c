@@ -11,6 +11,7 @@
 #include "../ui_components/constants.h"
 #include "../zip_entry_count.h"
 #include "utils/fs.h"
+#include "utils/directory_reader.h"
 #include "views.h"
 #include "../sound.h"
 
@@ -67,16 +68,6 @@ static const struct substr hidden_prefixes[] = {
 };
 #define HIDDEN_PREFIXES_COUNT (sizeof(hidden_prefixes) / sizeof(hidden_prefixes[0]))
 
-// static bool file_is_fat_hidden (const char *full_path) {
-//     struct stat st;
-    
-//     if (stat(full_path, &st) == 0) {
-//         return FAT_ATTR_IS_HID(&st);
-//     }
-    
-//     return false;
-// }
-
 static bool path_is_hidden (path_t *path) {
     char *stripped_path = strip_fs_prefix(path_get(path));
 
@@ -105,10 +96,6 @@ static bool path_is_hidden (path_t *path) {
             return true;
         }
     }
-
-    // if (file_is_fat_hidden(path_get(path))) {
-    //     return true;
-    // }
 
     return false;
 }
@@ -285,46 +272,49 @@ static bool load_archive (menu_t *menu) {
 
 static bool load_directory (menu_t *menu) {
     int result;
-    dir_t info;
+    directory_reader_t reader;
+    directory_entry_t info;
 
     browser_list_free(menu);
     directory_entry_limit_exceeded = false;
 
     path_t *path = path_clone(menu->browser.directory);
 
-    result = dir_findfirst(path_get(path), &info);
+    result = directory_reader_open(&reader, path_get(path));
+    if (result == 0)
+        result = directory_reader_next(&reader, path_get(path), &info);
 
     while (result == 0) {
         bool hide = false;
 
         if (!menu->settings.show_protected_entries) {
-            path_push(path, info.d_name);
-            hide = path_is_hidden(path);
+            path_push(path, info.name);
+            hide = info.is_hidden || path_is_hidden(path);
             path_pop(path);
         }
 
         if (!menu->settings.show_saves_folder) {
-            path_push(path, info.d_name);
+            path_push(path, info.name);
             // Skip the "saves" directory if it is hidden (this is case sensitive)
-            if (strcmp(info.d_name, SAVE_DIRECTORY_NAME) == 0) {
+            if (strcmp(info.name, SAVE_DIRECTORY_NAME) == 0) {
                 hide = true;
             }
             path_pop(path);
         }
 
         if (!menu->settings.show_save_files) {
-            path_push(path, info.d_name);
+            path_push(path, info.name);
             // Skip save files if they are hidden (this is case sensitive)
-            if (file_has_extensions(info.d_name, save_extensions)) {
+            if (file_has_extensions(info.name, save_extensions)) {
                 hide = true;
             }
             path_pop(path);
         }
 
         if (!menu->settings.show_cheat_files) {
-            path_push(path, info.d_name);
+            path_push(path, info.name);
             // Skip cheat files if they are hidden (this is case sensitive)
-            if (file_has_extensions(info.d_name, cheat_extensions)) {
+            if (file_has_extensions(info.name, cheat_extensions)) {
                 hide = true;
             }
             path_pop(path);
@@ -332,6 +322,7 @@ static bool load_directory (menu_t *menu) {
 
         if (!hide) {
             if (!is_memory_expanded() && menu->browser.entries >= DIRECTORY_MAX_ENTRIES_JUMPER_PAK) {
+                directory_reader_close(&reader);
                 path_free(path);
                 browser_list_free(menu);
                 directory_entry_limit_exceeded = true;
@@ -339,6 +330,7 @@ static bool load_directory (menu_t *menu) {
             }
 
             if (browser_list_reserve(menu, menu->browser.entries + 1)) {
+                directory_reader_close(&reader);
                 path_free(path);
                 browser_list_free(menu);
                 return true;
@@ -346,14 +338,15 @@ static bool load_directory (menu_t *menu) {
 
             entry_t *entry = &menu->browser.list[menu->browser.entries];
 
-            entry->name = strdup(info.d_name);
+            entry->name = strdup(info.name);
             if (!entry->name) {
+                directory_reader_close(&reader);
                 path_free(path);
                 browser_list_free(menu);
                 return true;
             }
 
-            if (info.d_type == DT_DIR) {
+            if (info.is_directory) {
                 entry->type = ENTRY_TYPE_DIR;
             } else if (file_has_extensions(entry->name, n64_rom_extensions)) {
                 entry->type = ENTRY_TYPE_ROM;
@@ -381,14 +374,15 @@ static bool load_directory (menu_t *menu) {
                 entry->type = ENTRY_TYPE_OTHER;
             }
 
-            entry->size = info.d_size;
+            entry->size = info.size;
             entry->index = menu->browser.entries;
             menu->browser.entries++;
         }
 
-        result = dir_findnext(path_get(path), &info);
+        result = directory_reader_next(&reader, path_get(path), &info);
     }
 
+    directory_reader_close(&reader);
     path_free(path);
 
     if (result < -1) {

@@ -12,7 +12,7 @@ The File Browser allows you to navigate and manage files on your N64 flashcart. 
 - **Load files**: Load files from the file system.
 - **Extract files**: Extract files from ZIP archives.
 - **Switching tabs**: Switch between the file browser, favorites and history tabs.
-- **Hide (system) files and folders**: Hides specific files/folders from view. See [menu settings documentation](./32_menu_settings.md#show-hidden-files).
+- **Hide (system) files and folders**: Hides specific files/folders from view, including files and folders marked Hidden on FAT or exFAT SD cards. The existing hidden-files setting also reveals these entries. See [menu settings documentation](./32_menu_settings.md#show-hidden-files).
 
 ### Usage Instructions
 

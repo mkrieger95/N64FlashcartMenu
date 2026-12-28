@@ -41,3 +41,27 @@ $(ROM_INFO_TEST): $(ROM_INFO_DEPS)
 $(ROM_INFO_SANITIZE): $(ROM_INFO_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(ROM_INFO_FLAGS) -O1 $(SANITIZE_FLAGS) tests/rom_info_test.c $(LDFLAGS) $(ROM_INFO_LINK_FLAGS) -o $@
+
+DIRECTORY_READER_TEST := $(HOST_BUILD_DIR)/directory_reader_test
+DIRECTORY_READER_SANITIZE := $(HOST_BUILD_DIR)/directory_reader_test_sanitize
+DIRECTORY_READER_DEPS := tests/directory_reader_test.c src/utils/directory_reader.c src/utils/directory_reader.h \
+	tests/directory_reader/stubs/dir.h tests/stubs/fatfs/ff.h src/libs/acutest/acutest.h tests/Makefile
+DIRECTORY_READER_FLAGS := -Itests/directory_reader/stubs
+
+.PHONY: test-directory-reader test-directory-reader-sanitize
+test: test-directory-reader
+test-sanitize: test-directory-reader-sanitize
+
+test-directory-reader: $(DIRECTORY_READER_TEST)
+	$(DIRECTORY_READER_TEST)
+
+test-directory-reader-sanitize: $(DIRECTORY_READER_SANITIZE)
+	$(DIRECTORY_READER_SANITIZE)
+
+$(DIRECTORY_READER_TEST): $(DIRECTORY_READER_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(DIRECTORY_READER_FLAGS) -O2 tests/directory_reader_test.c src/utils/directory_reader.c $(LDFLAGS) -o $@
+
+$(DIRECTORY_READER_SANITIZE): $(DIRECTORY_READER_DEPS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_FLAGS) $(DIRECTORY_READER_FLAGS) -O1 $(SANITIZE_FLAGS) tests/directory_reader_test.c src/utils/directory_reader.c $(LDFLAGS) -o $@
