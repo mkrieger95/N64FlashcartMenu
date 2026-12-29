@@ -31,6 +31,10 @@ static const size_t SAVE_SIZE[__FLASHCART_SAVE_TYPE_END] = {
     KiB(128),
 };
 
+size_t flashcart_get_save_size(flashcart_save_type_t type) {
+    return (unsigned)type < __FLASHCART_SAVE_TYPE_END ? SAVE_SIZE[type] : 0;
+}
+
 /**
  * @brief Dummy initialization function for flashcart.
  * 

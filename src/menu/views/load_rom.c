@@ -1,5 +1,6 @@
 #include "../bookkeeping.h"
 #include "../cart_load.h"
+#include "../save_converter.h"
 #include "../datel_codes.h"
 #include "../rom_info.h"
 #include "../sound.h"
@@ -9,11 +10,44 @@
 #include "../ui_components/constants.h"
 #include "views.h"
 #include <string.h>
+#include <stdlib.h>
+#include <strings.h>
 
 static bool show_extra_info_message = false;
 static bool show_advanced_info_message = false;
 static bool show_expansion_pak_warning = false;
 static bool show_shadow_cpak_warning;
+static bool show_save_conversion;
+static size_t conversion_source_size, conversion_target_size;
+static char *conversion_import_path;
+static save_convert_order_t conversion_order;
+static uint32_t conversion_crc;
+static save_export_type_t conversion_type(menu_t *menu) {
+    switch (rom_info_get_save_type(&menu->load.rom_info)) {
+        case SAVE_TYPE_EEPROM_4KBIT: return SAVE_EXPORT_EEPROM_4K;
+        case SAVE_TYPE_EEPROM_16KBIT: return SAVE_EXPORT_EEPROM_16K;
+        case SAVE_TYPE_SRAM_256KBIT: return SAVE_EXPORT_SRAM_256K;
+        case SAVE_TYPE_SRAM_BANKED: return SAVE_EXPORT_SRAM_BANKED;
+        case SAVE_TYPE_SRAM_1MBIT: return SAVE_EXPORT_SRAM_1M;
+        case SAVE_TYPE_FLASHRAM_1MBIT: return SAVE_EXPORT_FLASHRAM;
+        default: return SAVE_EXPORT_TYPE_COUNT;
+    }
+}
+
+static void clear_import(void) {
+    free(conversion_import_path);
+    conversion_import_path = NULL;
+}
+
+static save_convert_result_t find_import(menu_t *menu, path_t *destination,
+                                        size_t target, size_t *actual, char **source) {
+    path_t *sibling = path_clone(menu->load.rom_path);
+    path_ext_replace(sibling, "sav");
+    save_convert_result_t result = save_converter_find_import(path_get(destination),
+        path_get(sibling), target, conversion_type(menu), actual, source);
+    path_free(sibling);
+    return result;
+}
 static bool launch_without_shadow_cpak;
 static bool boot_without_cheats = false;
 static component_boxart_t *boxart;
@@ -857,6 +891,58 @@ static void process (menu_t *menu) {
         return;
     }
 
+    if (show_save_conversion) {
+        if (menu->actions.back) {
+            show_save_conversion = false;
+            clear_import();
+            sound_play_effect(SFX_EXIT);
+        } else if (conversion_import_path && menu->actions.go_left) {
+            conversion_order = (conversion_order + 3) % 4;
+        } else if (conversion_import_path && menu->actions.go_right) {
+            conversion_order = (conversion_order + 1) % 4;
+        } else if (menu->actions.enter && menu->next_mode == menu->mode) {
+            show_save_conversion = false;
+            path_t *path = cart_load_n64_save_path(menu, NULL);
+            save_convert_result_t result;
+            if (conversion_import_path) {
+                char *current = NULL;
+                size_t actual = 0;
+                result = find_import(menu, path, conversion_target_size, &actual, &current);
+                if (result == SAVE_CONVERT_READY) {
+                    uint32_t crc;
+                    if (actual != conversion_source_size || strcasecmp(current, conversion_import_path) != 0 ||
+                        save_converter_fingerprint(current, actual, &crc) != SAVE_CONVERT_OK || crc != conversion_crc) {
+                        result = SAVE_CONVERT_CHANGED;
+                    } else {
+                        bool folder_error = false;
+                        if (menu->settings.use_saves_folder) {
+                            path_t *folder = path_clone(path);
+                            path_pop(folder);
+                            folder_error = directory_create(path_get(folder));
+                            path_free(folder);
+                        }
+                        result = folder_error ? SAVE_CONVERT_IO_ERROR :
+                            save_converter_install(current, path_get(path), actual,
+                                conversion_target_size, conversion_order, false, conversion_type(menu));
+                    }
+                }
+                free(current);
+                clear_import();
+            } else {
+                uint32_t crc;
+                result = save_converter_fingerprint(path_get(path), conversion_source_size, &crc) == SAVE_CONVERT_OK &&
+                    crc == conversion_crc ? save_converter_replace(path_get(path),
+                    conversion_source_size, conversion_target_size) : SAVE_CONVERT_CHANGED;
+            }
+            path_free(path);
+            if (result != SAVE_CONVERT_OK) {
+                menu_show_error(menu, save_converter_error(result));
+                return;
+            }
+            menu->load_pending.rom_file = true;
+        }
+        return;
+    }
     if (show_expansion_pak_warning) {
         if (menu->actions.enter) {
             show_expansion_pak_warning = false;
@@ -1105,6 +1191,28 @@ static void draw (menu_t *menu, surface_t *d) {
                 "A: Continue anyway, B: Cancel\n"
             );
         }
+        if (show_save_conversion) {
+            if (conversion_import_path) {
+                ui_components_messagebox_draw(
+                    "Matching save found (%s)\n\n"
+                    "%lu -> %lu bytes\n%s\n%s\n"
+                    "Original kept; create .sav\n"
+                    "Left/Right: Byte order\nA: Import & launch, B: Cancel",
+                    strrchr(conversion_import_path, '.'),
+                    (unsigned long)conversion_source_size, (unsigned long)conversion_target_size,
+                    save_converter_order_name(conversion_order),
+                    conversion_source_size > conversion_target_size ? "Trim uniform padding" :
+                    conversion_source_size < conversion_target_size ? "Append FF padding" : "Keep file size");
+            } else {
+                ui_components_messagebox_draw(
+                    "Padded save detected\n\n"
+                    "%lu -> %lu bytes\nKeep byte order\n"
+                    "Only empty trailing padding is removed.\n"
+                    "Original kept as .scbak/.scb.\n\n"
+                    "A: Convert and launch, B: Cancel",
+                    (unsigned long)conversion_source_size, (unsigned long)conversion_target_size);
+            }
+        }
         if (show_shadow_cpak_warning) {
             ui_components_messagebox_draw(
                 "No Controller Pak was found in Controller 1.\n\n"
@@ -1166,6 +1274,40 @@ static void load (menu_t *menu) {
     debugf("Load ROM: load function called\n");
     cart_load_err_t err;
     bool shadow_cpak_prepared = false;
+
+    // Never modify a save during unattended startup. For manual launches,
+    // inspect the actual save path (including the configured saves folder).
+#ifdef FEATURE_AUTOLOAD_ROM_ENABLED
+    if (!menu->settings.rom_autoload_enabled)
+#endif
+    {
+        if (menu->next_mode != menu->mode) return;
+        conversion_target_size = cart_load_n64_save_size(menu);
+        if (conversion_target_size) {
+            path_t *path = cart_load_n64_save_path(menu, NULL);
+            save_convert_result_t result = save_converter_probe(path_get(path),
+                conversion_target_size, &conversion_source_size);
+            clear_import();
+            conversion_order = SAVE_ORDER_KEEP;
+            if (result == SAVE_CONVERT_MISSING)
+                result = find_import(menu, path, conversion_target_size,
+                    &conversion_source_size, &conversion_import_path);
+            if (result == SAVE_CONVERT_READY) {
+                if (save_converter_fingerprint(conversion_import_path ? conversion_import_path : path_get(path),
+                    conversion_source_size, &conversion_crc) != SAVE_CONVERT_OK) result = SAVE_CONVERT_IO_ERROR;
+            }
+            path_free(path);
+            if (result == SAVE_CONVERT_READY) {
+                show_save_conversion = true;
+                sound_play_effect(SFX_SETTING);
+                return;
+            }
+            if (result != SAVE_CONVERT_OK && result != SAVE_CONVERT_MISSING) {
+                menu_show_error(menu, save_converter_error(result));
+                return;
+            }
+        }
+    }
 
     if (!launch_without_shadow_cpak &&
         menu->settings.shadow_cpak_enabled &&
@@ -1311,6 +1453,7 @@ static void reset_metadata_image_cache (void) {
 }
 
 static void deinit (void) {
+    clear_import();
     ui_components_boxart_free(pending_boxart);
     pending_boxart = NULL;
     ui_components_boxart_free(boxart);
@@ -1355,6 +1498,8 @@ void view_load_rom_init (menu_t *menu) {
     }
     show_expansion_pak_warning = false;
     show_shadow_cpak_warning = false;
+    show_save_conversion = false;
+    clear_import();
     launch_without_shadow_cpak = false;
     boot_without_cheats = false;
 

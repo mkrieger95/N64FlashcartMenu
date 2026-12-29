@@ -24,6 +24,8 @@ typedef enum {
     CART_LOAD_ERR_ROM_LOAD_FAIL,
     /** @brief Failed to load the save correctly. */
     CART_LOAD_ERR_SAVE_LOAD_FAIL,
+    /** @brief An interrupted save conversion needs manual recovery. */
+    CART_LOAD_ERR_SAVE_RECOVERY,
     /** @brief Failed to set the next boot mode. */
     CART_LOAD_ERR_BOOT_MODE_FAIL,
     /** @brief The 64DD is available for use. */
@@ -101,6 +103,11 @@ cart_load_err_t cart_load_n64_rom_and_save(
     path_t *save_identity_path
 );
 cart_load_err_t cart_load_n64_rom(menu_t *menu, flashcart_progress_callback_t progress);
+/** @brief Resolve the same save path used by N64 loading without creating directories. */
+path_t *cart_load_n64_save_path(menu_t *menu, path_t *save_identity_path);
+/** @brief Expected save size including any ROM save-type override. */
+size_t cart_load_n64_save_size(menu_t *menu);
+
 cart_load_err_t cart_load_n64_save(
     menu_t *menu,
     flashcart_progress_callback_t save_progress,

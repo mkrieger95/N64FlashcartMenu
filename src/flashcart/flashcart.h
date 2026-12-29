@@ -227,6 +227,9 @@ flashcart_err_t flashcart_load_file (char *file_path, uint32_t rom_offset, uint3
  */
 flashcart_err_t flashcart_load_save (char *save_path, flashcart_save_type_t save_type);
 
+/** @brief Expected raw save size, or zero for no/invalid save type. */
+size_t flashcart_get_save_size(flashcart_save_type_t type);
+
 /**
  * @brief Load the 64DD IPL (BIOS) onto the flashcart.
  * 

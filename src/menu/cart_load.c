@@ -8,6 +8,7 @@
 #include <rdk.h>
 #include <miniz.h>
 #include "cart_load.h"
+#include "save_converter.h"
 #include "ini_parser.h"
 #include "path.h"
 #include "utils/fs.h"
@@ -108,7 +109,8 @@ char *cart_load_convert_error_message (cart_load_err_t err) {
     switch (err) {
         case CART_LOAD_OK: return "Cart load OK";
         case CART_LOAD_ERR_ROM_LOAD_FAIL: return "Error occured during ROM loading";
-        case CART_LOAD_ERR_SAVE_LOAD_FAIL: return "Error occured during save loading";
+        case CART_LOAD_ERR_SAVE_LOAD_FAIL: return "Could not load save file.\nCheck its size and byte order.";
+        case CART_LOAD_ERR_SAVE_RECOVERY: return "Save recovery needed.\nCheck .scbak/.scb and pending conversion files.";
         case CART_LOAD_ERR_BOOT_MODE_FAIL: return "Error occured during boot mode setting";
         case CART_LOAD_ERR_64DD_PRESENT: return "64DD accessory is connected to the N64";
         case CART_LOAD_ERR_64DD_IPL_NOT_FOUND: return "Required 64DD IPL file was not found";
@@ -140,27 +142,51 @@ cart_load_err_t cart_load_n64_rom(menu_t *menu, flashcart_progress_callback_t pr
     return CART_LOAD_OK;
 }
 
+path_t *cart_load_n64_save_path(menu_t *menu, path_t *save_identity_path) {
+    path_t *path;
+    if (save_identity_path) {
+        path = create_patch_save_path(save_identity_path, menu->load.rom_path);
+    } else {
+        path = path_clone(menu->load.rom_path);
+        path_ext_replace(path, "sav");
+    }
+    if (menu->settings.use_saves_folder) path_push_subdir(path, SAVE_DIRECTORY_NAME);
+    return path;
+}
+
+size_t cart_load_n64_save_size(menu_t *menu) {
+    return flashcart_get_save_size(convert_save_type(rom_info_get_save_type(&menu->load.rom_info)));
+}
+
 cart_load_err_t cart_load_n64_save(
     menu_t *menu,
     flashcart_progress_callback_t save_progress,
     path_t *save_identity_path
 ) {
-    path_t *path = path_clone(menu->load.rom_path);
     flashcart_save_type_t save_type = convert_save_type(rom_info_get_save_type(&menu->load.rom_info));
-    if (save_identity_path) {
-        path_free(path);
-        path = create_patch_save_path(save_identity_path, menu->load.rom_path);
-    } else {
-        path_ext_replace(path, "sav");
-    }
-    if (menu->settings.use_saves_folder) {
-        if ((save_type != FLASHCART_SAVE_TYPE_NONE) && create_saves_subdirectory(path)) {
+    path_t *path = cart_load_n64_save_path(menu, save_identity_path);
+    if (menu->settings.use_saves_folder && save_type != FLASHCART_SAVE_TYPE_NONE) {
+        path_t *folder = path_clone(path);
+        path_pop(folder);
+        bool error = directory_create(path_get(folder));
+        path_free(folder);
+        if (error) {
             path_free(path);
             return CART_LOAD_ERR_CREATE_SAVES_SUBDIR_FAIL;
         }
-        path_push_subdir(path, SAVE_DIRECTORY_NAME);
+    }
+    if (save_type != FLASHCART_SAVE_TYPE_NONE && save_converter_recovery_pending(path_get(path))) {
+        path_free(path);
+        return CART_LOAD_ERR_SAVE_RECOVERY;
     }
 
+    if (save_type != FLASHCART_SAVE_TYPE_NONE) {
+        save_convert_result_t check = save_converter_validate_native(path_get(path), flashcart_get_save_size(save_type));
+        if (check != SAVE_CONVERT_OK && check != SAVE_CONVERT_MISSING) {
+            path_free(path);
+            return CART_LOAD_ERR_SAVE_LOAD_FAIL;
+        }
+    }
     if (save_progress && save_type != FLASHCART_SAVE_TYPE_NONE && !file_exists(path_get(path))) {
         save_progress(1.0f);
     }
