@@ -89,7 +89,7 @@ static char *sidecar(const char *path, const char *suffix) {
     // Export targets use these extensions; preserve full stems for their
     // staging files too. Only native .sav destinations have backup sidecars.
     if (strcmp(suffix, STAGING_SUFFIX) == 0 &&
-        (ends_with(path, ".eep") || ends_with(path, ".sra") || ends_with(path, ".fla")))
+        (ends_with(path, ".eep") || ends_with(path, ".sra") || ends_with(path, ".fla") || ends_with(path, ".srm")))
         return replace_extension(path, ".sct");
     if (!ends_with(path, ".sav")) return NULL;
     if (strcmp(suffix, SAVE_CONVERTER_BACKUP_SUFFIX) == 0)
@@ -205,6 +205,13 @@ static save_convert_result_t transform(char *source, FILE *output, FILE *verify,
             result = SAVE_CONVERT_IO_ERROR;
             break;
         }
+        // RetroArch RZIP has a fixed magic, including a binary version byte.
+        // Never treat a recognizable compressed container as raw cartridge RAM,
+        // even if its compressed length happens to match a supported size.
+        if (offset == 0 && count >= 8 && memcmp(buffer, "#RZIPv", 6) == 0 && buffer[7] == '#') {
+            result = SAVE_CONVERT_UNSUPPORTED;
+            break;
+        }
         size_t keep = offset < target ? target - offset : 0;
         if (keep > count) keep = count;
         for (size_t i = keep; i < count; i++) {
@@ -247,8 +254,6 @@ static save_convert_result_t transform(char *source, FILE *output, FILE *verify,
             remaining -= count;
         }
     }
-    if (result == SAVE_CONVERT_OK && verify && (fgetc(verify) != EOF || ferror(verify)))
-        result = SAVE_CONVERT_VERIFY_ERROR;
     return result;
 }
 
@@ -276,10 +281,113 @@ save_convert_result_t save_converter_probe(char *path, size_t target, size_t *ac
     return result == SAVE_CONVERT_OK ? SAVE_CONVERT_READY : result;
 }
 
-static save_convert_result_t convert(char *source, char *destination, size_t actual,
-                                    size_t target, save_convert_order_t order, bool replace) {
-    if (!save_converter_source_size(actual) || !save_converter_target_size(target) ||
-        (unsigned)order > SAVE_ORDER_REVERSE_WORD) return SAVE_CONVERT_UNSUPPORTED;
+// Both libretro N64 cores expose 0x48800 bytes in this order:
+// EEPROM (0x800), four 32 KiB Controller Paks, SRAM (0x8000), FlashRAM
+// (0x20000). The cartridge bytes are word-swapped on little-endian hosts
+// except EEPROM. See the cores' libretro_memory.h and cartridge backends.
+enum {
+    RETRO_EEPROM_SIZE = 0x800,
+    RETRO_PAK_SIZE = 0x8000,
+    RETRO_SRAM_SIZE = 0x8000,
+    RETRO_FLASH_SIZE = 0x20000,
+    RETRO_PAGE_SIZE = 256
+};
+_Static_assert(RETRO_EEPROM_SIZE + 4 * RETRO_PAK_SIZE + RETRO_SRAM_SIZE + RETRO_FLASH_SIZE
+    == SAVE_CONVERTER_RETROARCH_SIZE, "RetroArch N64 SaveRAM layout");
+
+static save_convert_result_t emit_bytes(FILE *output, FILE *verify,
+    const uint8_t *bytes, size_t count) {
+    if (output && fwrite(bytes, 1, count, output) != count) return SAVE_CONVERT_IO_ERROR;
+    if (verify && !stream_matches(verify, bytes, count)) return SAVE_CONVERT_VERIFY_ERROR;
+    return SAVE_CONVERT_OK;
+}
+
+static save_convert_result_t emit_fill(FILE *output, FILE *verify, uint8_t value, size_t count) {
+    uint8_t block[512];
+    memset(block, value, sizeof(block));
+    while (count) {
+        size_t chunk = count < sizeof(block) ? count : sizeof(block);
+        save_convert_result_t result = emit_bytes(output, verify, block, chunk);
+        if (result != SAVE_CONVERT_OK) return result;
+        count -= chunk;
+    }
+    return SAVE_CONVERT_OK;
+}
+
+// A new, empty one-bank Controller Pak: mirrored ID and allocation table,
+// all 123 data pages marked free, empty directory and data. Deterministic
+// per-ROM/per-port serials allow the entire container to be regenerated for
+// verification without allocating a full Pak or touching physical Paks.
+static save_convert_result_t emit_empty_pak(FILE *output, FILE *verify,
+    const char *source, unsigned port) {
+    uint8_t id[32] = {0};
+    uint32_t serial = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)basename_of(source); *p; p++)
+        serial = (serial ^ *p) * 16777619u;
+    // This is an identifier, not a cryptographic random number.
+    serial ^= (uint32_t)(port + 1) * 0x9e3779b9u;
+    for (size_t i = 0; i < 24; i++) {
+        serial = serial * 1664525u + 1013904223u;
+        id[i] = (uint8_t)(serial >> 24);
+    }
+    id[25] = 1; // device ID 0x0001 (Controller Pak)
+    id[26] = 1; // one bank, version 0
+    uint16_t sum = 0;
+    for (size_t i = 0; i < 28; i += 2)
+        sum = (uint16_t)(sum + ((uint16_t)id[i] << 8) + id[i + 1]);
+    uint16_t inverse = (uint16_t)(0xfff2u - sum);
+    id[28] = (uint8_t)(sum >> 8);
+    id[29] = (uint8_t)sum;
+    id[30] = (uint8_t)(inverse >> 8);
+    id[31] = (uint8_t)inverse;
+    uint8_t page[RETRO_PAGE_SIZE] = {0};
+    // ID and its three redundant copies occupy blocks 1, 3, 4 and 6.
+    const unsigned copies[] = {1, 3, 4, 6};
+    for (size_t i = 0; i < sizeof(copies) / sizeof(copies[0]); i++)
+        memcpy(page + copies[i] * sizeof(id), id, sizeof(id));
+    save_convert_result_t result = emit_bytes(output, verify, page, sizeof(page));
+    if (result != SAVE_CONVERT_OK) return result;
+    memset(page, 0, sizeof(page));
+    for (size_t i = 5; i < 128; i++) page[i * 2 + 1] = 3;
+    page[1] = (uint8_t)(123 * 3); // checksum over the ordinary inode entries
+    for (unsigned copy = 0; copy < 2; copy++) {
+        result = emit_bytes(output, verify, page, sizeof(page));
+        if (result != SAVE_CONVERT_OK) return result;
+    }
+    return emit_fill(output, verify, 0, RETRO_PAK_SIZE - 3 * RETRO_PAGE_SIZE);
+}
+
+static save_convert_result_t render_retroarch(char *source, FILE *output, FILE *verify,
+    size_t actual, save_export_type_t type, save_convert_order_t order) {
+    bool eeprom = type == SAVE_EXPORT_EEPROM_4K || type == SAVE_EXPORT_EEPROM_16K;
+    save_convert_result_t result = eeprom ?
+        transform(source, output, verify, actual, RETRO_EEPROM_SIZE, order) :
+        emit_fill(output, verify, 0xff, RETRO_EEPROM_SIZE);
+    if (result != SAVE_CONVERT_OK) return result;
+    for (unsigned port = 0; port < 4; port++) {
+        result = emit_empty_pak(output, verify, source, port);
+        if (result != SAVE_CONVERT_OK) return result;
+    }
+    result = type == SAVE_EXPORT_SRAM_256K ?
+        transform(source, output, verify, actual, RETRO_SRAM_SIZE, order) :
+        emit_fill(output, verify, 0xff, RETRO_SRAM_SIZE);
+    if (result != SAVE_CONVERT_OK) return result;
+    return type == SAVE_EXPORT_FLASHRAM ?
+        transform(source, output, verify, actual, RETRO_FLASH_SIZE, order) :
+        emit_fill(output, verify, 0xff, RETRO_FLASH_SIZE);
+}
+
+static save_convert_result_t convert_impl(char *source, char *destination, size_t actual,
+    size_t target, save_convert_order_t order, bool replace, save_export_type_t retro_type) {
+    bool retroarch = retro_type != SAVE_EXPORT_TYPE_COUNT;
+    if (!save_converter_source_size(actual) || (unsigned)order > SAVE_ORDER_REVERSE_WORD)
+        return SAVE_CONVERT_UNSUPPORTED;
+    if (retroarch) {
+        save_export_plan_t plan;
+        if (replace || !save_converter_export_plan(retro_type, SAVE_EXPORT_RETROARCH_LE, &plan) ||
+            actual != plan.source_size || target != plan.output_size || order != plan.order)
+            return SAVE_CONVERT_UNSUPPORTED;
+    } else if (!save_converter_target_size(target)) return SAVE_CONVERT_UNSUPPORTED;
     char *stage = sidecar(destination, STAGING_SUFFIX);
     char *backup = replace ? sidecar(destination, SAVE_CONVERTER_BACKUP_SUFFIX) : NULL;
     save_convert_result_t result = SAVE_CONVERT_UNSUPPORTED;
@@ -304,7 +412,8 @@ static save_convert_result_t convert(char *source, char *destination, size_t act
         result = SAVE_CONVERT_IO_ERROR;
         goto discard;
     }
-    result = transform(source, output, NULL, actual, target, order);
+    result = retroarch ? render_retroarch(source, output, NULL, actual, retro_type, order) :
+        transform(source, output, NULL, actual, target, order);
     if (fclose(output) != 0) result = SAVE_CONVERT_IO_ERROR;
     if (result != SAVE_CONVERT_OK) goto discard;
     if (path_status(stage, &st) != 1 || !S_ISREG(st.st_mode) || st.st_size != (off_t)target) {
@@ -317,7 +426,10 @@ static save_convert_result_t convert(char *source, char *destination, size_t act
         result = SAVE_CONVERT_VERIFY_ERROR;
         goto discard;
     }
-    result = transform(source, NULL, verify, actual, target, order);
+    result = retroarch ? render_retroarch(source, NULL, verify, actual, retro_type, order) :
+        transform(source, NULL, verify, actual, target, order);
+    if (result == SAVE_CONVERT_OK && (fgetc(verify) != EOF || ferror(verify)))
+        result = SAVE_CONVERT_VERIFY_ERROR;
     if (fclose(verify) != 0) result = SAVE_CONVERT_VERIFY_ERROR;
     if (result != SAVE_CONVERT_OK) goto discard;
 
@@ -341,6 +453,11 @@ done:
     free(stage);
     free(backup);
     return result;
+}
+
+static save_convert_result_t convert(char *source, char *destination, size_t actual,
+    size_t target, save_convert_order_t order, bool replace) {
+    return convert_impl(source, destination, actual, target, order, replace, SAVE_EXPORT_TYPE_COUNT);
 }
 
 save_convert_result_t save_converter_replace(char *path, size_t actual, size_t target) {
@@ -369,8 +486,19 @@ bool save_converter_export_plan(save_export_type_t type, save_export_profile_t p
     static const size_t sizes[] = {512, 2048, 32768, 98304, 131072, 131072};
     bool eeprom = type == SAVE_EXPORT_EEPROM_4K || type == SAVE_EXPORT_EEPROM_16K;
     bool flash = type == SAVE_EXPORT_FLASHRAM;
-    if (profile == SAVE_EXPORT_MUPEN64PLUS_LE &&
+    if (profile != SAVE_EXPORT_GOPHER64 &&
         (type == SAVE_EXPORT_SRAM_BANKED || type == SAVE_EXPORT_SRAM_1M)) return false;
+    if (profile == SAVE_EXPORT_RETROARCH_LE) {
+        *plan = (save_export_plan_t){
+            .source_size = sizes[type],
+            .output_size = SAVE_CONVERTER_RETROARCH_SIZE,
+            .order = eeprom ? SAVE_ORDER_KEEP : SAVE_ORDER_REVERSE_WORD,
+            .extension = ".srm",
+            .folder = "export-retroarch",
+            .name = "RetroArch N64 (LE)"
+        };
+        return true;
+    }
     *plan = (save_export_plan_t){
         .source_size = sizes[type],
         .output_size = eeprom ? 2048 : sizes[type],
@@ -412,10 +540,11 @@ save_convert_result_t save_converter_export(char *source, size_t actual,
         return SAVE_CONVERT_UNSUPPORTED;
     char *destination = save_converter_export_path(source, type, profile);
     if (!destination) return SAVE_CONVERT_UNSUPPORTED;
-    // No profile may truncate, replace, or change the source. Expansion is
-    // limited to the standard 2 KiB EEPROM container, filled with erased FF.
-    save_convert_result_t result = convert(source, destination, actual,
-        plan.output_size, plan.order, false);
+    // No profile may truncate, replace, or change the source. RetroArch's
+    // combined layout adds only initialized blank memory around the source.
+    save_convert_result_t result = convert_impl(source, destination, actual,
+        plan.output_size, plan.order, false,
+        profile == SAVE_EXPORT_RETROARCH_LE ? type : SAVE_EXPORT_TYPE_COUNT);
     free(destination);
     return result;
 }

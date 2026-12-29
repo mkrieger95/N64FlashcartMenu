@@ -133,10 +133,17 @@ static void process_converter(menu_t *menu) {
 
     if (converter_action == CONVERT_EXPORT_SELECT) {
         if (menu->actions.go_left || menu->actions.go_right) {
-            save_export_profile_t next = export_profile == SAVE_EXPORT_GOPHER64 ?
-                SAVE_EXPORT_MUPEN64PLUS_LE : SAVE_EXPORT_GOPHER64;
-            save_export_plan_t plan;
-            if (save_converter_export_plan(export_type, next, &plan)) export_profile = next;
+            // Cycle through only the compatible presets in either direction.
+            unsigned next = export_profile;
+            for (unsigned i = 0; i < SAVE_EXPORT_PROFILE_COUNT; i++) {
+                next = (next + (menu->actions.go_right ? 1u : SAVE_EXPORT_PROFILE_COUNT - 1u)) %
+                    SAVE_EXPORT_PROFILE_COUNT;
+                save_export_plan_t plan;
+                if (save_converter_export_plan(export_type, (save_export_profile_t)next, &plan)) {
+                    export_profile = (save_export_profile_t)next;
+                    break;
+                }
+            }
         }
         if (menu->actions.enter) converter_action = CONVERT_EXPORT_CONFIRM;
         return;
@@ -212,7 +219,9 @@ static const char *size_change(void) {
 static void draw_converter(void) {
     if (converter_finished) {
         const char *detail = is_export_action() ?
-            (conversion_result == SAVE_CONVERT_OK ? "Original unchanged; match emulator save name" :
+            (conversion_result == SAVE_CONVERT_OK ?
+                (export_profile == SAVE_EXPORT_RETROARCH_LE ? "New .srm verified; keep existing saves" :
+                    "Original unchanged; match emulator save name") :
                 !export_rom_confirmed ? "Need unique ROM and exact native save size" :
                 "No source changes; check output folder") :
             conversion_result != SAVE_CONVERT_OK ? "Check backup and temporary files" :
@@ -231,16 +240,20 @@ static void draw_converter(void) {
         if (converter_action == CONVERT_EXPORT_SELECT) {
             ui_components_main_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_CENTER,
                 "Export native cartridge save\n\n%s\n%lu -> %lu bytes (%s)\n%s\n"
-                "Same ROM stem in %s/\nNative N64 byte order required",
+                "Same ROM stem in %s/\n%s",
                 plan.name, (unsigned long)plan.source_size, (unsigned long)plan.output_size,
-                plan.extension, save_converter_order_name(plan.order), plan.folder);
+                plan.extension, save_converter_order_name(plan.order), plan.folder,
+                export_profile == SAVE_EXPORT_RETROARCH_LE ? "New container; four empty Paks" :
+                    "Native N64 byte order required");
             ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP,
                 "Left/Right: Target   A: Preview   B: Cancel");
         } else {
             ui_components_main_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_CENTER,
                 "Export to %s?\n\n%s/ (same ROM stem%s)\n%s\n"
-                "Original unchanged; no overwrite\nUse the same ROM revision\nConfirm native N64 byte order",
-                plan.name, plan.folder, plan.extension, save_converter_order_name(plan.order));
+                "Original unchanged; no overwrite\n%s\nConfirm native N64 byte order",
+                plan.name, plan.folder, plan.extension, save_converter_order_name(plan.order),
+                export_profile == SAVE_EXPORT_RETROARCH_LE ? "New empty Paks; keep existing .srm" :
+                    "Use the same ROM revision");
             ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP,
                 "A: Export   B: Cancel");
         }

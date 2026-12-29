@@ -12,14 +12,19 @@ static unsigned renames, fail_at, fail_restore;
 static unsigned close_calls, fail_close_at;
 static const char *corrupt_stage;
 static unsigned corrupt_close_at;
+static long corrupt_offset;
 
 static int checked_close(FILE *file) {
     int result = fclose(file);
     ++close_calls;
     if (corrupt_stage && close_calls == corrupt_close_at) {
         FILE *corrupt = fopen(corrupt_stage, "rb+");
-        assert(corrupt && fputc(0x5a, corrupt) == 0x5a);
+        assert(corrupt && fseek(corrupt, corrupt_offset, SEEK_SET) == 0);
+        int value = fgetc(corrupt);
+        assert(value != EOF && fseek(corrupt, corrupt_offset, SEEK_SET) == 0);
+        assert(fputc(value ^ 0xff, corrupt) == (value ^ 0xff));
         assert(fclose(corrupt) == 0);
+        corrupt_offset = 0;
         corrupt_stage = NULL;
     }
     if (close_calls == fail_close_at) {
@@ -54,6 +59,51 @@ static void expect_file(const char *path, const uint8_t *data, size_t count) {
     for (size_t i = 0; i < count; i++) assert(fgetc(file) == data[i]);
     assert(fgetc(file) == EOF && !ferror(file));
     assert(fclose(file) == 0);
+}
+
+// Independently check every byte of the libretro container, including the
+// Controller Pak filesystem invariants, not just the generated file length.
+static void expect_retroarch(const char *path, const uint8_t *native, size_t native_size,
+    size_t payload_offset, unsigned swap) {
+    static uint8_t data[296960];
+    FILE *stream = fopen(path, "rb");
+    assert(stream && fread(data, 1, sizeof(data), stream) == sizeof(data));
+    assert(fgetc(stream) == EOF && !ferror(stream) && fclose(stream) == 0);
+    for (size_t i = 0; i < sizeof(data); i++) {
+        if (i >= 0x800 && i < 0x20800) continue;
+        assert(data[i] == (i >= payload_offset && i - payload_offset < native_size ?
+            native[(i - payload_offset) ^ swap] : 0xff));
+    }
+    for (size_t port = 0; port < 4; port++) {
+        const uint8_t *pak = data + 0x800 + port * 0x8000;
+        const uint8_t *id = pak + 32;
+        assert(id[24] == 0 && id[25] == 1 && id[26] == 1 && id[27] == 0);
+        unsigned checksum = 0;
+        unsigned inverse = 0;
+        for (size_t n = 0; n < 28; n += 2) {
+            unsigned word = ((unsigned)id[n] << 8) | id[n + 1];
+            checksum += word;
+            inverse += word ^ 0xffff;
+        }
+        assert((checksum & 0xffff) == (((unsigned)id[28] << 8) | id[29]));
+        assert((inverse & 0xffff) == (((unsigned)id[30] << 8) | id[31]));
+        assert(!memcmp(id, pak + 96, 32) && !memcmp(id, pak + 128, 32) &&
+            !memcmp(id, pak + 192, 32));
+        for (size_t i = 0; i < 256; i++) {
+            size_t block = i / 32;
+            if (block != 1 && block != 3 && block != 4 && block != 6) assert(pak[i] == 0);
+        }
+        assert(!memcmp(pak + 256, pak + 512, 256));
+        unsigned inode_sum = 0;
+        for (size_t i = 10; i < 256; i += 2) {
+            assert(pak[256+i] == 0 && pak[256+i+1] == 3);
+            inode_sum += pak[256+i+1];
+        }
+        assert(pak[257] == (inode_sum & 0xff));
+        for (size_t i = 0; i < 10; i++) if (i != 1) assert(pak[256+i] == 0);
+        for (size_t i = 768; i < 0x8000; i++) assert(pak[i] == 0);
+        if (port) assert(memcmp(id, data + 0x800 + 32, 24) != 0);
+    }
 }
 
 int main(void) {
@@ -242,7 +292,7 @@ int main(void) {
     const char *exts[] = {".eep", ".eep", ".sra", ".sra", ".sra", ".fla"};
     for (unsigned type = 0; type < SAVE_EXPORT_TYPE_COUNT; type++) {
         write_file(file, native, sizes[type]);
-        for (unsigned profile = 0; profile < SAVE_EXPORT_PROFILE_COUNT; profile++) {
+        for (unsigned profile = 0; profile < SAVE_EXPORT_RETROARCH_LE; profile++) {
             save_export_plan_t plan;
             bool supported = profile != SAVE_EXPORT_MUPEN64PLUS_LE ||
                 (type != SAVE_EXPORT_SRAM_BANKED && type != SAVE_EXPORT_SRAM_1M);
@@ -299,7 +349,73 @@ int main(void) {
     assert(access(export_stage, F_OK) != 0);
     assert(unlink(exported) == 0 && unlink(longpath) == 0);
     free(exported); free(export_stage);
-    assert(rmdir(gopher_dir) == 0 && rmdir(mupen_dir) == 0);
+    // RetroArch Mupen64Plus-Next and ParaLLEl N64 share this exact .srm
+    // layout on little-endian hosts. Banked and 1 Mbit SRAM cannot fit.
+    char retro_dir[512];
+    snprintf(retro_dir, sizeof(retro_dir), "%s/export-retroarch", root);
+    assert(mkdir(retro_dir, 0700) == 0);
+    const size_t offsets[] = {0, 0, 0x20800, 0, 0, 0x28800};
+    for (unsigned type = 0; type < SAVE_EXPORT_TYPE_COUNT; type++) {
+        write_file(file, native, sizes[type]);
+        save_export_plan_t plan;
+        bool supported = type != SAVE_EXPORT_SRAM_BANKED && type != SAVE_EXPORT_SRAM_1M;
+        assert(save_converter_export_plan(type, SAVE_EXPORT_RETROARCH_LE, &plan) == supported);
+        if (!supported) {
+            assert(save_converter_export(file, sizes[type], type, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_UNSUPPORTED);
+            continue;
+        }
+        assert(plan.source_size == sizes[type] && plan.output_size == 296960);
+        assert(plan.order == (type >= SAVE_EXPORT_SRAM_256K ? SAVE_ORDER_REVERSE_WORD : SAVE_ORDER_KEEP));
+        exported = save_converter_export_path(file, type, SAVE_EXPORT_RETROARCH_LE);
+        char retro_expected[640];
+        snprintf(retro_expected, sizeof(retro_expected), "%s/game.srm", retro_dir);
+        assert(exported && !strcmp(exported, retro_expected));
+        assert(save_converter_export(file, sizes[type] - 1, type, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_UNSUPPORTED);
+        assert(access(exported, F_OK) != 0);
+        assert(save_converter_export(file, sizes[type], type, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_OK);
+        expect_retroarch(exported, native, sizes[type], offsets[type], plan.order);
+        expect_file(file, native, sizes[type]);
+        assert(save_converter_export(file, sizes[type], type, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_CONFLICT);
+        expect_retroarch(exported, native, sizes[type], offsets[type], plan.order);
+        assert(unlink(exported) == 0);
+        free(exported);
+    }
+    // Verification must cover the entire container, not just the selected
+    // region. Corrupt EEPROM, a Pak, the SRAM payload and unused FlashRAM.
+    write_file(file, native, 32768);
+    exported = save_converter_export_path(file, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_RETROARCH_LE);
+    export_stage = sidecar(exported, STAGING_SUFFIX);
+    const long faults[] = {0, 0x800 + 32, 0x20800, 0x28800, 296959};
+    for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); i++) {
+        corrupt_stage = export_stage; corrupt_offset = faults[i]; corrupt_close_at = 2; close_calls = 0;
+        assert(save_converter_export(file, 32768, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_VERIFY_ERROR);
+        assert(access(exported, F_OK) != 0 && access(export_stage, F_OK) != 0);
+        expect_file(file, native, 32768);
+    }
+    write_file(export_stage, native, 512);
+    assert(save_converter_export(file, 32768, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_CONFLICT);
+    expect_file(export_stage, native, 512);
+    assert(unlink(export_stage) == 0);
+    free(exported); free(export_stage);
+    // Recognizable RZIP compressed content must not be exported as raw RAM,
+    // even when it happens to be the exact size of a valid EEPROM.
+    uint8_t compressed[512] = {'#','R','Z','I','P','v',1,'#'};
+    write_file(file, compressed, sizeof(compressed));
+    assert(save_converter_export(file, 512, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_UNSUPPORTED);
+    expect_file(file, compressed, sizeof(compressed));
+    assert(unlink(file) == 0);
+    write_file(longpath, native, 32768);
+    exported = save_converter_export_path(longpath, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_RETROARCH_LE);
+    assert(exported && filename_units(basename_of(exported)) == 255);
+    export_stage = sidecar(exported, STAGING_SUFFIX);
+    assert(export_stage && ends_with(export_stage, ".sct"));
+    assert(save_converter_export(longpath, 32768, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_OK);
+    expect_retroarch(exported, native, 32768, 0x20800, SAVE_ORDER_REVERSE_WORD);
+    expect_file(longpath, native, 32768);
+    assert(access(export_stage, F_OK) != 0);
+    assert(unlink(exported) == 0 && unlink(longpath) == 0);
+    free(exported); free(export_stage);
+    assert(rmdir(retro_dir) == 0 && rmdir(gopher_dir) == 0 && rmdir(mupen_dir) == 0);
     assert(rmdir(root) == 0);
     puts("Save converter tests passed");
 }

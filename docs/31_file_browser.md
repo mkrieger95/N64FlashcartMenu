@@ -61,21 +61,39 @@ To restore an original, enable **Show save files**, open the backup's file prope
 
 ### Export native cartridge saves to emulators
 
-Select an original N64FlashcartMenu `.sav` in file properties, then press R (**Export save**). Export requires a single matching N64 ROM with the same filename stem, either beside the save or one folder above it when the save is in a `saves` directory. The ROM database or explicit save-type override must establish the cartridge save type, and the source must be exactly the native size. A 128 KiB file is not assumed to be FlashRAM rather than SRAM. Unknown or special save types, converted copies, combined saves, emulator containers and save states are not supported.
+Select an original N64FlashcartMenu `.sav` in file properties, then press R (**Export save**). Export requires a single matching N64 ROM with the same filename stem, either beside the save or one folder above it when the save is in a `saves` directory. The ROM database or explicit save-type override must establish the cartridge save type, and the source must be exactly the native size. A 128 KiB file is not assumed to be FlashRAM rather than SRAM. Unknown or special save types, converted copies, combined saves **as inputs**, emulator containers and save states are not supported. Recognizable RetroArch RZIP-compressed data is rejected rather than interpreted as raw cartridge memory.
 
 Select an emulator preset with Left/Right, press A to preview, then A to confirm that the source is in native N64 cartridge byte order. The preset fixes the file layout, extension, output size and byte order; there is no arbitrary resizing or byte-order selection in this export workflow.
 
-| Native cartridge type | Gopher64 | Standalone Mupen64Plus (little-endian host) |
-| --- | --- | --- |
-| EEPROM 4 Kbit (512 B) | 2 KiB `.eep`, FF padding | 2 KiB `.eep`, FF padding |
-| EEPROM 16 Kbit (2 KiB) | 2 KiB `.eep`, unchanged | 2 KiB `.eep`, unchanged |
-| SRAM 256 Kbit (32 KiB) | 32 KiB `.sra`, unchanged | 32 KiB `.sra`, reverse each 32-bit word |
-| Banked SRAM (96 KiB) | 96 KiB `.sra`, unchanged | Not supported |
-| SRAM 1 Mbit (128 KiB) | 128 KiB `.sra`, unchanged | Not supported |
-| Standard FlashRAM (128 KiB) | 128 KiB `.fla`, unchanged | 128 KiB `.fla`, reverse each 32-bit word |
+| Native cartridge type | Gopher64 | Standalone Mupen64Plus (little-endian host) | RetroArch N64 (little-endian host) |
+| --- | --- | --- | --- |
+| EEPROM 4 Kbit (512 B) | 2 KiB `.eep`, FF padding | 2 KiB `.eep`, FF padding | 290 KiB `.srm`, EEPROM region padded with FF |
+| EEPROM 16 Kbit (2 KiB) | 2 KiB `.eep`, unchanged | 2 KiB `.eep`, unchanged | 290 KiB `.srm`, EEPROM region unchanged |
+| SRAM 256 Kbit (32 KiB) | 32 KiB `.sra`, unchanged | 32 KiB `.sra`, reverse each 32-bit word | 290 KiB `.srm`, SRAM region word-reversed |
+| Banked SRAM (96 KiB) | 96 KiB `.sra`, unchanged | Not supported | Not supported |
+| SRAM 1 Mbit (128 KiB) | 128 KiB `.sra`, unchanged | Not supported | Not supported |
+| Standard FlashRAM (128 KiB) | 128 KiB `.fla`, unchanged | 128 KiB `.fla`, reverse each 32-bit word | 290 KiB `.srm`, FlashRAM region word-reversed |
 
 These layouts are based on the [Gopher64 storage implementation](https://github.com/gopher64/gopher64/blob/main/src/ui/storage.rs), [Gopher64 SRAM/FlashRAM implementation](https://github.com/gopher64/gopher64/blob/main/src/device/cart/sram.rs), [Gopher64 conversion guide](https://github.com/gopher64/gopher64/wiki/Converting-save-files-from-Simple64-or-Project64), and [Mupen64Plus storage](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/main/main.c), [SRAM](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/device/cart/sram.c) and [FlashRAM](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/device/cart/flashram.c) implementations. In particular, the Mupen64Plus core uses 32 KiB SRAM, so oversized SRAM types are not offered for that profile.
 
-Exports retain the ROM filename stem and are placed in the dedicated `export-gopher64` or `export-mupen64plus` subdirectory beside the source. This keeps them away from automatic save import and prevents collisions between targets. The source is opened read-only; the output is staged, closed, reopened, and verified byte-for-byte before a no-overwrite rename. A conflicting export or temporary file stops the operation.
+Exports retain the ROM filename stem and are placed in the dedicated `export-gopher64`, `export-mupen64plus` or `export-retroarch` subdirectory beside the source. This keeps them away from automatic save import and prevents collisions between targets. The source is opened read-only; the output is staged, closed, reopened, and verified byte-for-byte before a no-overwrite rename. A conflicting export or temporary file stops the operation.
 
-**Moving an export to the emulator:** Use the exact same game, region and ROM revision. Close the emulator and back up its existing saves before copying the export. Some emulators, e.g. Gopher64, use a ROM-derived filename with a hash, so rename the exported file to the name expected by that emulator. The exported payload contains only the selected cartridge memory, not Controller Pak, RTC or save-state data. An export verifies the byte transformation, not the game's internal checksum, game progress, or source provenance; test the exported copy before replacing any save you rely on. RetroArch combined `.srm` and other unverified emulator/flashcart profiles are deliberately not offered.
+**Moving an export to the emulator:** Use the exact same game, region and ROM revision. Close the emulator and back up its existing saves before copying the export. Some emulators, e.g. Gopher64, use a ROM-derived filename with a hash, so rename the exported file to the name expected by that emulator. The exported payload contains only the selected cartridge memory, not Controller Pak, RTC or save-state data. An export verifies the byte transformation, not the game's internal checksum, game progress, or source provenance; test the exported copy before replacing any save you rely on. Other unverified emulator/flashcart profiles are deliberately not offered.
+
+
+#### RetroArch: Mupen64Plus-Next and ParaLLEl N64
+
+The **RetroArch N64 (LE)** preset supports the shared raw SaveRAM layout of the [Mupen64Plus-Next core](https://github.com/libretro/mupen64plus-libretro-nx/blob/develop/libretro/libretro_memory.h) and the [ParaLLEl N64 core](https://github.com/libretro/parallel-n64/blob/master/libretro/libretro_memory.h) on little-endian hosts. Both format their cartridge memories and Controller Paks before exposing SaveRAM ([Next initialization](https://github.com/libretro/mupen64plus-libretro-nx/blob/develop/libretro/libretro.c), [ParaLLEl initialization](https://github.com/libretro/parallel-n64/blob/master/libretro/libretro.c)).
+
+The exported file has exactly 296,960 bytes (290 KiB; 0x48800):
+
+| Region | Offset | Size |
+| --- | --- | --- |
+| EEPROM | 0x00000 | 2 KiB |
+| Controller Paks 1–4 | 0x00800 | 128 KiB |
+| SRAM | 0x20800 | 32 KiB |
+| FlashRAM | 0x28800 | 128 KiB |
+
+The selected cartridge save is inserted in the appropriate region; all unused cartridge regions contain FF, and the four Controller Paks are initialized as empty, valid one-bank filesystems with distinct IDs, redundant ID and allocation-table checksums, and empty directories. No Controller Pak progress is transferred. The entire container is streamed and independently read back before publication; the source and any existing output are never overwritten. No additional dependency or full-container allocation is necessary.
+
+**Important:** This creates a **new** uncompressed `.srm`, not a merge into an existing RetroArch save. Never replace a valuable existing `.srm` containing Controller Pak or other progress with the new export. Keep it backed up and use an isolated RetroArch save directory for testing, with the same ROM and compatible core. For straightforward transfer, disable RetroArch SaveRAM Compression and give the export the filename RetroArch expects for that game; compressed input, other cores, big-endian hosts, special FlashRAM, banked and 1 Mbit SRAM, RTC and save states are not supported by this preset. Real-game testing remains necessary to validate progress beyond the verified byte layout.

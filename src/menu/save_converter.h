@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #define SAVE_CONVERTER_MAX_SIZE (128u * 1024u)
+#define SAVE_CONVERTER_RETROARCH_SIZE 0x48800u
 #define SAVE_CONVERTER_BACKUP_SUFFIX ".scbak"
 #define SAVE_CONVERTER_COPY_SUFFIX ".converted.sav"
 
@@ -42,6 +43,7 @@ typedef enum {
 typedef enum {
     SAVE_EXPORT_GOPHER64,
     SAVE_EXPORT_MUPEN64PLUS_LE,
+    SAVE_EXPORT_RETROARCH_LE,
     SAVE_EXPORT_PROFILE_COUNT
 } save_export_profile_t;
 
