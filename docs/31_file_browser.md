@@ -57,3 +57,25 @@ The converter accepts sector-aligned raw inputs from 512 bytes to 128 KiB. Enlar
 Converted output is closed, reopened and compared byte-for-byte with the expected transformed source before it is published. If a conversion is interrupted, inspect any `.sctmp` staging file and `.scbak` original before retrying. If the original is missing but the backup exists, the loader refuses to create a blank save.
 
 To restore an original, enable **Show save files**, open the backup's file properties, select **Restore original**, and confirm. The backup moves back to its original filename, and any current save is preserved as `.scprev` without overwriting an existing file. Long names use reversible `.scb`, `.sct` and `.scp` extensions when the longer suffix would exceed the FAT filename limit. Separate long-name exports may use a shortened fingerprinted filename; use the original source for direct installation rather than guessing the ROM name from a shortened export. FAT is not transactional, so hardware power-loss recovery cannot be guaranteed.
+
+
+### Export native cartridge saves to emulators
+
+Select an original N64FlashcartMenu `.sav` in file properties, then press R (**Export save**). Export requires a single matching N64 ROM with the same filename stem, either beside the save or one folder above it when the save is in a `saves` directory. The ROM database or explicit save-type override must establish the cartridge save type, and the source must be exactly the native size. A 128 KiB file is not assumed to be FlashRAM rather than SRAM. Unknown or special save types, converted copies, combined saves, emulator containers and save states are not supported.
+
+Select an emulator preset with Left/Right, press A to preview, then A to confirm that the source is in native N64 cartridge byte order. The preset fixes the file layout, extension, output size and byte order; there is no arbitrary resizing or byte-order selection in this export workflow.
+
+| Native cartridge type | Gopher64 | Standalone Mupen64Plus (little-endian host) |
+| --- | --- | --- |
+| EEPROM 4 Kbit (512 B) | 2 KiB `.eep`, FF padding | 2 KiB `.eep`, FF padding |
+| EEPROM 16 Kbit (2 KiB) | 2 KiB `.eep`, unchanged | 2 KiB `.eep`, unchanged |
+| SRAM 256 Kbit (32 KiB) | 32 KiB `.sra`, unchanged | 32 KiB `.sra`, reverse each 32-bit word |
+| Banked SRAM (96 KiB) | 96 KiB `.sra`, unchanged | Not supported |
+| SRAM 1 Mbit (128 KiB) | 128 KiB `.sra`, unchanged | Not supported |
+| Standard FlashRAM (128 KiB) | 128 KiB `.fla`, unchanged | 128 KiB `.fla`, reverse each 32-bit word |
+
+These layouts are based on the [Gopher64 storage implementation](https://github.com/gopher64/gopher64/blob/main/src/ui/storage.rs), [Gopher64 SRAM/FlashRAM implementation](https://github.com/gopher64/gopher64/blob/main/src/device/cart/sram.rs), [Gopher64 conversion guide](https://github.com/gopher64/gopher64/wiki/Converting-save-files-from-Simple64-or-Project64), and [Mupen64Plus storage](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/main/main.c), [SRAM](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/device/cart/sram.c) and [FlashRAM](https://github.com/mupen64plus/mupen64plus-core/blob/master/src/device/cart/flashram.c) implementations. In particular, the Mupen64Plus core uses 32 KiB SRAM, so oversized SRAM types are not offered for that profile.
+
+Exports retain the ROM filename stem and are placed in the dedicated `export-gopher64` or `export-mupen64plus` subdirectory beside the source. This keeps them away from automatic save import and prevents collisions between targets. The source is opened read-only; the output is staged, closed, reopened, and verified byte-for-byte before a no-overwrite rename. A conflicting export or temporary file stops the operation.
+
+**Moving an export to the emulator:** Use the exact same game, region and ROM revision. Close the emulator and back up its existing saves before copying the export. Some emulators, e.g. Gopher64, use a ROM-derived filename with a hash, so rename the exported file to the name expected by that emulator. The exported payload contains only the selected cartridge memory, not Controller Pak, RTC or save-state data. An export verifies the byte transformation, not the game's internal checksum, game progress, or source provenance; test the exported copy before replacing any save you rely on. RetroArch combined `.srm` and other unverified emulator/flashcart profiles are deliberately not offered.

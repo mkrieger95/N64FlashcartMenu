@@ -27,6 +27,39 @@ typedef enum {
     SAVE_ORDER_REVERSE_WORD = 3,
 } save_convert_order_t;
 
+// Export presets describe the actual cartridge memory, not an extension guessed
+// from the file size. A native source must match the ROM's effective save type.
+typedef enum {
+    SAVE_EXPORT_EEPROM_4K,
+    SAVE_EXPORT_EEPROM_16K,
+    SAVE_EXPORT_SRAM_256K,
+    SAVE_EXPORT_SRAM_BANKED,
+    SAVE_EXPORT_SRAM_1M,
+    SAVE_EXPORT_FLASHRAM,
+    SAVE_EXPORT_TYPE_COUNT
+} save_export_type_t;
+
+typedef enum {
+    SAVE_EXPORT_GOPHER64,
+    SAVE_EXPORT_MUPEN64PLUS_LE,
+    SAVE_EXPORT_PROFILE_COUNT
+} save_export_profile_t;
+
+typedef struct {
+    size_t source_size, output_size;
+    save_convert_order_t order;
+    const char *extension;
+    const char *folder;
+    const char *name;
+} save_export_plan_t;
+
+bool save_converter_export_plan(save_export_type_t type, save_export_profile_t profile,
+    save_export_plan_t *plan);
+char *save_converter_export_path(const char *source, save_export_type_t type,
+    save_export_profile_t profile);
+save_convert_result_t save_converter_export(char *source, size_t actual,
+    save_export_type_t type, save_export_profile_t profile);
+
 bool save_converter_source_size(size_t size);
 bool save_converter_target_size(size_t size);
 

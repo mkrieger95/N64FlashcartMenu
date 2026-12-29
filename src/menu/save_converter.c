@@ -85,7 +85,13 @@ static char *sidecar(const char *path, const char *suffix) {
     size_t units = filename_units(basename_of(path));
     if (units <= 255 && strlen(suffix) <= 255 - units)
         return with_suffix(path, strlen(path), suffix);
-    if (units > 255 || !ends_with(path, ".sav")) return NULL;
+    if (units > 255) return NULL;
+    // Export targets use these extensions; preserve full stems for their
+    // staging files too. Only native .sav destinations have backup sidecars.
+    if (strcmp(suffix, STAGING_SUFFIX) == 0 &&
+        (ends_with(path, ".eep") || ends_with(path, ".sra") || ends_with(path, ".fla")))
+        return replace_extension(path, ".sct");
+    if (!ends_with(path, ".sav")) return NULL;
     if (strcmp(suffix, SAVE_CONVERTER_BACKUP_SUFFIX) == 0)
         return replace_extension(path, ".scb");
     if (strcmp(suffix, STAGING_SUFFIX) == 0)
@@ -348,6 +354,68 @@ save_convert_result_t save_converter_copy(char *path, size_t actual, size_t targ
     char *destination = save_converter_copy_path(path);
     if (!destination) return SAVE_CONVERT_UNSUPPORTED;
     save_convert_result_t result = convert(path, destination, actual, target, order, false);
+    free(destination);
+    return result;
+}
+
+// Verified against the standalone Mupen64Plus cartridge storage implementation
+// (main.c, cart/eeprom.c, cart/sram.c, cart/flashram.c) and Gopher64's
+// ui/storage.rs and cart/sram.rs. Mupen64Plus on little-endian hosts stores
+// word-swapped SRAM/FlashRAM, and both emulators allocate 2 KiB EEPROM.
+bool save_converter_export_plan(save_export_type_t type, save_export_profile_t profile,
+    save_export_plan_t *plan) {
+    if (!plan || (unsigned)type >= SAVE_EXPORT_TYPE_COUNT ||
+        (unsigned)profile >= SAVE_EXPORT_PROFILE_COUNT) return false;
+    static const size_t sizes[] = {512, 2048, 32768, 98304, 131072, 131072};
+    bool eeprom = type == SAVE_EXPORT_EEPROM_4K || type == SAVE_EXPORT_EEPROM_16K;
+    bool flash = type == SAVE_EXPORT_FLASHRAM;
+    if (profile == SAVE_EXPORT_MUPEN64PLUS_LE &&
+        (type == SAVE_EXPORT_SRAM_BANKED || type == SAVE_EXPORT_SRAM_1M)) return false;
+    *plan = (save_export_plan_t){
+        .source_size = sizes[type],
+        .output_size = eeprom ? 2048 : sizes[type],
+        .order = !eeprom && profile == SAVE_EXPORT_MUPEN64PLUS_LE ?
+            SAVE_ORDER_REVERSE_WORD : SAVE_ORDER_KEEP,
+        .extension = eeprom ? ".eep" : flash ? ".fla" : ".sra",
+        .folder = profile == SAVE_EXPORT_GOPHER64 ? "export-gopher64" : "export-mupen64plus",
+        .name = profile == SAVE_EXPORT_GOPHER64 ? "Gopher64" : "Mupen64Plus (LE)"
+    };
+    return true;
+}
+
+char *save_converter_export_path(const char *source, save_export_type_t type,
+    save_export_profile_t profile) {
+    save_export_plan_t plan;
+    if (!source || !save_converter_export_plan(type, profile, &plan) ||
+        !ends_with(source, ".sav") || ends_with(source, SAVE_CONVERTER_COPY_SUFFIX) ||
+        filename_units(basename_of(source)) > 255) return NULL;
+    const char *name = basename_of(source);
+    if (strlen(name) <= 4) return NULL;
+    size_t prefix = (size_t)(name - source);
+    char *directory = with_suffix(source, prefix, plan.folder);
+    if (!directory) return NULL;
+    char *base = with_suffix(directory, strlen(directory), "/");
+    free(directory);
+    if (!base) return NULL;
+    char *destination = with_suffix(base, strlen(base), name);
+    free(base);
+    if (!destination) return NULL;
+    char *output = replace_extension(destination, plan.extension);
+    free(destination);
+    return output;
+}
+
+save_convert_result_t save_converter_export(char *source, size_t actual,
+    save_export_type_t type, save_export_profile_t profile) {
+    save_export_plan_t plan;
+    if (!save_converter_export_plan(type, profile, &plan) || actual != plan.source_size)
+        return SAVE_CONVERT_UNSUPPORTED;
+    char *destination = save_converter_export_path(source, type, profile);
+    if (!destination) return SAVE_CONVERT_UNSUPPORTED;
+    // No profile may truncate, replace, or change the source. Expansion is
+    // limited to the standard 2 KiB EEPROM container, filled with erased FF.
+    save_convert_result_t result = convert(source, destination, actual,
+        plan.output_size, plan.order, false);
     free(destination);
     return result;
 }

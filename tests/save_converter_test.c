@@ -230,6 +230,76 @@ int main(void) {
     expect_file(longprevious, data, 512);
     assert(unlink(longpath) == 0 && unlink(longprevious) == 0 && unlink(longcopy) == 0);
     free(longbackup); free(longstage); free(longprevious); free(longcopy);
+    // Emulator export compatibility matrix. No save-type substitution,
+    // arbitrary byte order or trimming is allowed in a named target preset.
+    char gopher_dir[512], mupen_dir[512];
+    snprintf(gopher_dir, sizeof(gopher_dir), "%s/export-gopher64", root);
+    snprintf(mupen_dir, sizeof(mupen_dir), "%s/export-mupen64plus", root);
+    assert(mkdir(gopher_dir, 0700) == 0 && mkdir(mupen_dir, 0700) == 0);
+    static uint8_t native[131072], expected[131072];
+    for (size_t i = 0; i < sizeof(native); i++) native[i] = (uint8_t)(i * 17 + i / 251);
+    const size_t sizes[] = {512, 2048, 32768, 98304, 131072, 131072};
+    const char *exts[] = {".eep", ".eep", ".sra", ".sra", ".sra", ".fla"};
+    for (unsigned type = 0; type < SAVE_EXPORT_TYPE_COUNT; type++) {
+        write_file(file, native, sizes[type]);
+        for (unsigned profile = 0; profile < SAVE_EXPORT_PROFILE_COUNT; profile++) {
+            save_export_plan_t plan;
+            bool supported = profile != SAVE_EXPORT_MUPEN64PLUS_LE ||
+                (type != SAVE_EXPORT_SRAM_BANKED && type != SAVE_EXPORT_SRAM_1M);
+            assert(save_converter_export_plan(type, profile, &plan) == supported);
+            if (!supported) {
+                assert(save_converter_export(file, sizes[type], type, profile) == SAVE_CONVERT_UNSUPPORTED);
+                continue;
+            }
+            size_t output_size = type == SAVE_EXPORT_EEPROM_4K ? 2048 : sizes[type];
+            unsigned order = profile == SAVE_EXPORT_MUPEN64PLUS_LE && type >= SAVE_EXPORT_SRAM_256K ? 3 : 0;
+            assert(plan.source_size == sizes[type] && plan.output_size == output_size);
+            assert(plan.order == order && strcmp(plan.extension, exts[type]) == 0);
+            char *exported = save_converter_export_path(file, type, profile);
+            char expected_path[640];
+            snprintf(expected_path, sizeof(expected_path), "%s/game%s",
+                profile == SAVE_EXPORT_GOPHER64 ? gopher_dir : mupen_dir, exts[type]);
+            assert(exported && strcmp(exported, expected_path) == 0);
+            for (size_t i = 0; i < sizes[type]; i++) expected[i] = native[i ^ order];
+            memset(expected + sizes[type], 0xff, output_size - sizes[type]);
+            assert(save_converter_export(file, sizes[type] - 1, type, profile) == SAVE_CONVERT_UNSUPPORTED);
+            assert(access(exported, F_OK) != 0);
+            assert(save_converter_export(file, sizes[type], type, profile) == SAVE_CONVERT_OK);
+            expect_file(exported, expected, output_size);
+            expect_file(file, native, sizes[type]);
+            assert(save_converter_export(file, sizes[type], type, profile) == SAVE_CONVERT_CONFLICT);
+            expect_file(exported, expected, output_size);
+            assert(unlink(exported) == 0);
+            free(exported);
+        }
+    }
+    assert(save_converter_export_path(copy, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_GOPHER64) == NULL);
+    assert(save_converter_export_path(eep, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_GOPHER64) == NULL);
+    assert(!save_converter_export_plan(SAVE_EXPORT_TYPE_COUNT, SAVE_EXPORT_GOPHER64, NULL));
+    // Read-back corruption of an export must leave neither output nor stage.
+    write_file(file, native, 512);
+    char *exported = save_converter_export_path(file, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_GOPHER64);
+    char *export_stage = sidecar(exported, STAGING_SUFFIX);
+    assert(exported && export_stage);
+    corrupt_stage = export_stage; corrupt_close_at = 2; close_calls = 0;
+    assert(save_converter_export(file, 512, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_GOPHER64) == SAVE_CONVERT_VERIFY_ERROR);
+    expect_file(file, native, 512);
+    assert(access(exported, F_OK) != 0 && access(export_stage, F_OK) != 0);
+    free(exported); free(export_stage);
+    assert(unlink(file) == 0);
+    // Long output names preserve the ROM stem, including the 255-unit limit.
+    write_file(longpath, native, 32768);
+    exported = save_converter_export_path(longpath, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_GOPHER64);
+    assert(exported && filename_units(basename_of(exported)) == 255);
+    export_stage = sidecar(exported, STAGING_SUFFIX);
+    assert(export_stage && ends_with(export_stage, ".sct"));
+    assert(save_converter_export(longpath, 32768, SAVE_EXPORT_SRAM_256K, SAVE_EXPORT_GOPHER64) == SAVE_CONVERT_OK);
+    expect_file(exported, native, 32768);
+    expect_file(longpath, native, 32768);
+    assert(access(export_stage, F_OK) != 0);
+    assert(unlink(exported) == 0 && unlink(longpath) == 0);
+    free(exported); free(export_stage);
+    assert(rmdir(gopher_dir) == 0 && rmdir(mupen_dir) == 0);
     assert(rmdir(root) == 0);
     puts("Save converter tests passed");
 }
