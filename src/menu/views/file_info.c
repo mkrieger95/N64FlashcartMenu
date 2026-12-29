@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <strings.h>
+#include <string.h>
 #include "../cart_load.h"
 #include "../sound.h"
 #include "../save_converter.h"
@@ -21,7 +22,10 @@ static size_t target_index, order_index;
 static save_convert_result_t conversion_result;
 static save_export_type_t export_type;
 static save_export_profile_t export_profile;
-static bool export_rom_confirmed;
+static bool export_rom_confirmed, known_conversion_type;
+static save_export_type_t conversion_type;
+static uint32_t source_crc, destination_crc, merge_crc;
+static size_t destination_size;
 static const size_t target_sizes[] = {512, 2048, 32768, 98304, 131072};
 static const char *target_names[] = {"EEPROM 512 B", "EEPROM 2 KiB", "SRAM 32 KiB", "Banked SRAM 96 KiB", "SRAM/FlashRAM 128 KiB"};
 #define TARGET_COUNT (sizeof(target_sizes) / sizeof(target_sizes[0]))
@@ -92,6 +96,24 @@ static bool native_export_type(path_t *source, save_export_type_t *type) {
     return true;
 }
 
+static bool resolve_conversion_type(path_t *source, save_export_type_t *type) {
+    char *destination = save_converter_install_path(path_get(source));
+    if (!destination) return false;
+    path_t *canonical = path_clone(source);
+    path_pop(canonical);
+    char *name = strrchr(destination, '/');
+    path_push(canonical, name ? name + 1 : destination);
+    bool known = native_export_type(canonical, type);
+    path_free(canonical);
+    free(destination);
+    return known;
+}
+
+static bool preview_matches(const char *path, size_t size, uint32_t expected) {
+    uint32_t crc;
+    return save_converter_fingerprint(path, size, &crc) == SAVE_CONVERT_OK && crc == expected;
+}
+
 static bool is_export_action(void) {
     return converter_action == CONVERT_EXPORT_SELECT || converter_action == CONVERT_EXPORT_CONFIRM;
 }
@@ -140,6 +162,12 @@ static void process_converter(menu_t *menu) {
                     SAVE_EXPORT_PROFILE_COUNT;
                 save_export_plan_t plan;
                 if (save_converter_export_plan(export_type, (save_export_profile_t)next, &plan)) {
+                    if (next == SAVE_EXPORT_RETROARCH_MERGE_LE) {
+                        path_t *source = path_clone_push(menu->browser.directory, menu->browser.entry->name);
+                        save_convert_result_t result = save_converter_merge_validate(path_get(source), &merge_crc);
+                        path_free(source);
+                        if (result != SAVE_CONVERT_OK) continue;
+                    }
                     export_profile = (save_export_profile_t)next;
                     break;
                 }
@@ -150,8 +178,8 @@ static void process_converter(menu_t *menu) {
     }
 
     if (converter_action == CONVERT_SELECT) {
-        if (menu->actions.go_left) target_index = (target_index + TARGET_COUNT - 1) % TARGET_COUNT;
-        else if (menu->actions.go_right) target_index = (target_index + 1) % TARGET_COUNT;
+        if (!known_conversion_type && menu->actions.go_left) target_index = (target_index + TARGET_COUNT - 1) % TARGET_COUNT;
+        else if (!known_conversion_type && menu->actions.go_right) target_index = (target_index + 1) % TARGET_COUNT;
         else if (menu->actions.go_up) order_index = (order_index + ORDER_COUNT - 1) % ORDER_COUNT;
         else if (menu->actions.go_down) order_index = (order_index + 1) % ORDER_COUNT;
         if (menu->actions.enter) {
@@ -164,7 +192,16 @@ static void process_converter(menu_t *menu) {
             if (!destination) finish_conversion(menu, SAVE_CONVERT_UNSUPPORTED);
             else if (stat(destination, &current) == 0) {
                 if (!S_ISREG(current.st_mode)) finish_conversion(menu, SAVE_CONVERT_CONFLICT);
-                else install_replaces = true;
+                else {
+                    install_replaces = true;
+                    if (current.st_size < 0 || current.st_size > (off_t)SAVE_CONVERTER_MAX_SIZE)
+                        finish_conversion(menu, SAVE_CONVERT_UNSUPPORTED);
+                    else {
+                        destination_size = (size_t)current.st_size;
+                        if (save_converter_fingerprint(destination, destination_size, &destination_crc) != SAVE_CONVERT_OK)
+                            finish_conversion(menu, SAVE_CONVERT_IO_ERROR);
+                    }
+                }
             } else if (errno == ENOENT) install_replaces = false;
             else finish_conversion(menu, SAVE_CONVERT_IO_ERROR);
             free(destination);
@@ -176,10 +213,22 @@ static void process_converter(menu_t *menu) {
     if (!menu->actions.enter) return;
     path_t *path = path_clone_push(menu->browser.directory, menu->browser.entry->name);
     save_convert_result_t result;
+    if (!preview_matches(path_get(path), (size_t)info.size, source_crc)) {
+        path_free(path);
+        finish_conversion(menu, SAVE_CONVERT_CHANGED);
+        return;
+    }
     if (converter_action == CONVERT_EXPORT_CONFIRM) {
         save_export_type_t current;
         result = SAVE_CONVERT_UNSUPPORTED;
         if (export_matches(path, &current) && current == export_type) {
+            uint32_t crc;
+            if (export_profile == SAVE_EXPORT_RETROARCH_MERGE_LE &&
+                (save_converter_merge_validate(path_get(path), &crc) != SAVE_CONVERT_OK || crc != merge_crc)) {
+                path_free(path);
+                finish_conversion(menu, SAVE_CONVERT_CHANGED);
+                return;
+            }
             char *destination = save_converter_export_path(path_get(path), export_type, export_profile);
             if (destination) {
                 path_t *folder = path_clone(path);
@@ -198,13 +247,19 @@ static void process_converter(menu_t *menu) {
         result = save_converter_restore(path_get(path), (size_t)info.size);
     } else if (converter_action == CONVERT_INSTALL) {
         char *destination = save_converter_install_path(path_get(path));
-        result = destination ? save_converter_install(path_get(path), destination, (size_t)info.size,
-            target_sizes[target_index], (save_convert_order_t)order_index, install_replaces)
-            : SAVE_CONVERT_UNSUPPORTED;
+        save_export_type_t current;
+        result = SAVE_CONVERT_UNSUPPORTED;
+        if (destination && resolve_conversion_type(path, &current) && current == conversion_type) {
+            result = install_replaces && !preview_matches(destination, destination_size, destination_crc) ?
+                SAVE_CONVERT_CHANGED : save_converter_install(path_get(path), destination, (size_t)info.size,
+                    target_sizes[target_index], (save_convert_order_t)order_index, install_replaces, current);
+        }
         free(destination);
     } else {
-        result = save_converter_copy(path_get(path), (size_t)info.size,
-            target_sizes[target_index], (save_convert_order_t)order_index);
+        result = known_conversion_type && !save_converter_source_compatible(path_get(path),
+            target_sizes[target_index], conversion_type) ? SAVE_CONVERT_UNSUPPORTED :
+            save_converter_copy(path_get(path), (size_t)info.size,
+                target_sizes[target_index], (save_convert_order_t)order_index);
     }
     path_free(path);
     finish_conversion(menu, result);
@@ -225,7 +280,7 @@ static void draw_converter(void) {
                 !export_rom_confirmed ? "Need unique ROM and exact native save size" :
                 "No source changes; check output folder") :
             conversion_result != SAVE_CONVERT_OK ? "Check backup and temporary files" :
-            converter_action == CONVERT_RESTORE ? "Original restored; current save kept if present" :
+            converter_action == CONVERT_RESTORE ? "Original restored; backup and prior save kept" :
             converter_action == CONVERT_INSTALL ? "Installed and verified; prior save backed up" :
             "Verified copy created; source unchanged";
         ui_components_main_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_CENTER,
@@ -243,6 +298,7 @@ static void draw_converter(void) {
                 "Same ROM stem in %s/\n%s",
                 plan.name, (unsigned long)plan.source_size, (unsigned long)plan.output_size,
                 plan.extension, save_converter_order_name(plan.order), plan.folder,
+                export_profile == SAVE_EXPORT_RETROARCH_MERGE_LE ? "Same-stem .srm; preserve other regions" :
                 export_profile == SAVE_EXPORT_RETROARCH_LE ? "New container; four empty Paks" :
                     "Native N64 byte order required");
             ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP,
@@ -250,8 +306,9 @@ static void draw_converter(void) {
         } else {
             ui_components_main_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_CENTER,
                 "Export to %s?\n\n%s/ (same ROM stem%s)\n%s\n"
-                "Original unchanged; no overwrite\n%s\nConfirm native N64 byte order",
+                "Original unchanged; no overwrite\n%s\nConfirm same ROM and native order",
                 plan.name, plan.folder, plan.extension, save_converter_order_name(plan.order),
+                export_profile == SAVE_EXPORT_RETROARCH_MERGE_LE ? "Replace cartridge region in new copy" :
                 export_profile == SAVE_EXPORT_RETROARCH_LE ? "New empty Paks; keep existing .srm" :
                     "Use the same ROM revision");
             ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP,
@@ -261,8 +318,8 @@ static void draw_converter(void) {
     }
     if (converter_action == CONVERT_RESTORE) {
         ui_components_main_text_draw(STL_DEFAULT, ALIGN_CENTER, VALIGN_CENTER,
-            "Restore original save?\n\nBackup: %lu bytes\nCurrent save kept as .scprev/.scp\n"
-            "when present.\nNo existing recovery file overwritten.", (unsigned long)info.size);
+            "Restore original save?\n\nBackup: %lu bytes\nBackup retained; current save kept\n"
+            "as .scprev/.scp when present.\nNo recovery file overwritten.", (unsigned long)info.size);
         ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP, "A: Restore   B: Cancel");
         return;
     }
@@ -284,7 +341,8 @@ static void draw_converter(void) {
         (unsigned long)info.size, target_names[target_index],
         save_converter_order_name((save_convert_order_t)order_index), size_change());
     ui_components_actions_bar_text_draw(STL_DEFAULT, ALIGN_LEFT, VALIGN_TOP,
-        can_install ? "D-pad L/R: Size   Up/Down: Order\nA: Copy   R: Install   B: Cancel" :
+        known_conversion_type ? (can_install ? "ROM size fixed; Up/Down: Order\nA: Copy   R: Install   B: Cancel" :
+            "ROM size fixed; Up/Down: Order\nA: Copy   B: Cancel") :
         "D-pad L/R: Size   Up/Down: Order\nA: Copy   B: Cancel");
 }
 
@@ -301,7 +359,8 @@ static void process (menu_t *menu) {
         converter_action = CONVERT_EXPORT_SELECT;
         export_profile = SAVE_EXPORT_GOPHER64;
         path_t *source = path_clone_push(menu->browser.directory, menu->browser.entry->name);
-        export_rom_confirmed = export_matches(source, &export_type);
+        export_rom_confirmed = export_matches(source, &export_type) &&
+            save_converter_fingerprint(path_get(source), (size_t)info.size, &source_crc) == SAVE_CONVERT_OK;
         path_free(source);
         if (!export_rom_confirmed) finish_conversion(menu, SAVE_CONVERT_UNSUPPORTED);
         else sound_play_effect(SFX_ENTER);
@@ -311,6 +370,25 @@ static void process (menu_t *menu) {
         converter_open = true;
         converter_finished = false;
         converter_action = can_restore ? CONVERT_RESTORE : CONVERT_SELECT;
+        path_t *source = path_clone_push(menu->browser.directory, menu->browser.entry->name);
+        if (save_converter_fingerprint(path_get(source), (size_t)info.size, &source_crc) != SAVE_CONVERT_OK) {
+            path_free(source);
+            finish_conversion(menu, SAVE_CONVERT_IO_ERROR);
+            return;
+        }
+        if (!can_restore) {
+            known_conversion_type = resolve_conversion_type(source, &conversion_type);
+            if (known_conversion_type) {
+                save_export_plan_t plan;
+                if (save_converter_export_plan(conversion_type, SAVE_EXPORT_GOPHER64, &plan)) {
+                    for (size_t i = 0; i < TARGET_COUNT; i++)
+                        if (target_sizes[i] == plan.source_size) target_index = i;
+                    can_install = can_install && save_converter_source_compatible(path_get(source),
+                        plan.source_size, conversion_type);
+                }
+            } else can_install = false;
+        }
+        path_free(source);
         sound_play_effect(SFX_ENTER);
         return;
     }
@@ -373,6 +451,7 @@ static void draw (menu_t *menu, surface_t *d) {
 void view_file_info_init (menu_t *menu) {
     converter_open = converter_finished = can_convert = can_restore = can_install = can_export = false;
     converter_action = CONVERT_SELECT;
+    known_conversion_type = false;
     target_index = order_index = 0;
     path_t *path = path_clone_push(menu->browser.directory, menu->browser.entry->name);
 

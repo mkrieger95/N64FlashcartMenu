@@ -86,6 +86,14 @@ flashcart_err_t flashcart_set_next_boot_mode (flashcart_reboot_mode_t mode) {
     return FLASHCART_OK;
 }
 rom_save_type_t rom_info_get_save_type (rom_info_t *info) { return info->save_type; }
+size_t flashcart_get_save_size(flashcart_save_type_t type) {
+    switch (type) {
+        case FLASHCART_SAVE_TYPE_EEPROM_4KBIT: return 512;
+        case FLASHCART_SAVE_TYPE_EEPROM_16KBIT: return 2048;
+        case FLASHCART_SAVE_TYPE_SRAM_256KBIT: return 32768;
+        default: return 131072;
+    }
+}
 
 static void reset (menu_t *menu) {
     memset(menu, 0, sizeof(*menu));
@@ -262,6 +270,30 @@ static void test_save_recovery_blocks_blank_save(void) {
         TEST_CHECK(access(path_get(save), F_OK) != 0);
         TEST_CHECK(access(backup, F_OK) == 0);
         TEST_CHECK(unlink(backup) == 0);
+        // Pending journal or orphan stage blocks the loader even when the
+        // canonical file exists; exact-size RZIP is not native cartridge RAM.
+        char journal[320], stage[320];
+        snprintf(journal, sizeof(journal), "%s.scjournal", expected);
+        snprintf(stage, sizeof(stage), "%s.sctmp", expected);
+        uint8_t raw[512] = {0};
+        file = fopen(expected, "wb");
+        TEST_ASSERT(file != NULL && fwrite(raw, 1, sizeof(raw), file) == sizeof(raw) && fclose(file) == 0);
+        file = fopen(journal, "wb");
+        TEST_ASSERT(file != NULL && fputc(1, file) == 1 && fclose(file) == 0);
+        TEST_CHECK(cart_load_n64_save(&menu, NULL, NULL) == CART_LOAD_ERR_SAVE_RECOVERY);
+        TEST_CHECK(calls[0] == '\0');
+        TEST_CHECK(unlink(journal) == 0);
+        file = fopen(stage, "wb");
+        TEST_ASSERT(file != NULL && fputc(1, file) == 1 && fclose(file) == 0);
+        TEST_CHECK(cart_load_n64_save(&menu, NULL, NULL) == CART_LOAD_ERR_SAVE_RECOVERY);
+        TEST_CHECK(calls[0] == '\0');
+        TEST_CHECK(unlink(stage) == 0);
+        memcpy(raw, "#RZIPv", 6); raw[6] = 1; raw[7] = '#';
+        file = fopen(expected, "wb");
+        TEST_ASSERT(file != NULL && fwrite(raw, 1, sizeof(raw), file) == sizeof(raw) && fclose(file) == 0);
+        TEST_CHECK(cart_load_n64_save(&menu, NULL, NULL) == CART_LOAD_ERR_SAVE_LOAD_FAIL);
+        TEST_CHECK(calls[0] == '\0');
+        TEST_CHECK(unlink(expected) == 0);
         if (folder) {
             char directory[256];
             snprintf(directory, sizeof(directory), "%s/saves", root);

@@ -110,7 +110,7 @@ char *cart_load_convert_error_message (cart_load_err_t err) {
         case CART_LOAD_OK: return "Cart load OK";
         case CART_LOAD_ERR_ROM_LOAD_FAIL: return "Error occured during ROM loading";
         case CART_LOAD_ERR_SAVE_LOAD_FAIL: return "Could not load save file.\nCheck its size and byte order.";
-        case CART_LOAD_ERR_SAVE_RECOVERY: return "Save recovery needed.\nRestore the .scbak/.scb original before retrying.";
+        case CART_LOAD_ERR_SAVE_RECOVERY: return "Save recovery needed.\nCheck .scbak/.scb and pending conversion files.";
         case CART_LOAD_ERR_BOOT_MODE_FAIL: return "Error occured during boot mode setting";
         case CART_LOAD_ERR_64DD_PRESENT: return "64DD accessory is connected to the N64";
         case CART_LOAD_ERR_64DD_IPL_NOT_FOUND: return "Required 64DD IPL file was not found";
@@ -180,6 +180,13 @@ cart_load_err_t cart_load_n64_save(
         return CART_LOAD_ERR_SAVE_RECOVERY;
     }
 
+    if (save_type != FLASHCART_SAVE_TYPE_NONE) {
+        save_convert_result_t check = save_converter_validate_native(path_get(path), flashcart_get_save_size(save_type));
+        if (check != SAVE_CONVERT_OK && check != SAVE_CONVERT_MISSING) {
+            path_free(path);
+            return CART_LOAD_ERR_SAVE_LOAD_FAIL;
+        }
+    }
     if (save_progress && save_type != FLASHCART_SAVE_TYPE_NONE && !file_exists(path_get(path))) {
         save_progress(1.0f);
     }

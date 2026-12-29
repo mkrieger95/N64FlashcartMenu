@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define SAVE_CONVERTER_MAX_SIZE (128u * 1024u)
 #define SAVE_CONVERTER_RETROARCH_SIZE 0x48800u
@@ -19,6 +20,8 @@ typedef enum {
     SAVE_CONVERT_IO_ERROR,
     SAVE_CONVERT_AMBIGUOUS,
     SAVE_CONVERT_VERIFY_ERROR,
+    SAVE_CONVERT_CHANGED,
+    SAVE_CONVERT_NO_SPACE,
 } save_convert_result_t;
 
 typedef enum {
@@ -44,6 +47,7 @@ typedef enum {
     SAVE_EXPORT_GOPHER64,
     SAVE_EXPORT_MUPEN64PLUS_LE,
     SAVE_EXPORT_RETROARCH_LE,
+    SAVE_EXPORT_RETROARCH_MERGE_LE,
     SAVE_EXPORT_PROFILE_COUNT
 } save_export_profile_t;
 
@@ -62,6 +66,12 @@ char *save_converter_export_path(const char *source, save_export_type_t type,
 save_convert_result_t save_converter_export(char *source, size_t actual,
     save_export_type_t type, save_export_profile_t profile);
 
+// CRC32 of exact-size file; used across previews, transactions and publication.
+save_convert_result_t save_converter_fingerprint(const char *path, size_t size, uint32_t *crc);
+save_convert_result_t save_converter_validate_native(char *path, size_t target);
+bool save_converter_source_compatible(const char *path, size_t target, save_export_type_t type);
+char *save_converter_merge_template(const char *source);
+save_convert_result_t save_converter_merge_validate(const char *source, uint32_t *crc);
 bool save_converter_source_size(size_t size);
 bool save_converter_target_size(size_t size);
 
@@ -78,9 +88,9 @@ char *save_converter_install_path(const char *source);
 char *save_converter_backup_destination(const char *backup);
 char *save_converter_copy_path(const char *source);
 save_convert_result_t save_converter_install(char *source, char *destination, size_t actual,
-    size_t target, save_convert_order_t order, bool allow_replace);
+    size_t target, save_convert_order_t order, bool allow_replace, save_export_type_t type);
 save_convert_result_t save_converter_find_import(char *destination, const char *sibling,
-    size_t target, size_t *actual, char **source);
+    size_t target, save_export_type_t type, size_t *actual, char **source);
 save_convert_result_t save_converter_restore(char *backup, size_t actual);
 const char *save_converter_order_name(save_convert_order_t order);
 char *save_converter_error(save_convert_result_t result);

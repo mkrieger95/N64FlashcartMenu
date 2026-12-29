@@ -13,6 +13,7 @@
 #include "utils/fs.h"
 
 #define STAGING_SUFFIX ".sctmp"
+#define JOURNAL_SUFFIX ".scjournal"
 #define CHUNK_SIZE 4096u
 
 bool save_converter_source_size(size_t size) {
@@ -86,6 +87,7 @@ static char *sidecar(const char *path, const char *suffix) {
     if (units <= 255 && strlen(suffix) <= 255 - units)
         return with_suffix(path, strlen(path), suffix);
     if (units > 255) return NULL;
+    if (!strcmp(suffix, JOURNAL_SUFFIX)) return replace_extension(path, ".scj");
     // Export targets use these extensions; preserve full stems for their
     // staging files too. Only native .sav destinations have backup sidecars.
     if (strcmp(suffix, STAGING_SUFFIX) == 0 &&
@@ -98,6 +100,8 @@ static char *sidecar(const char *path, const char *suffix) {
         return replace_extension(path, ".sct");
     if (strcmp(suffix, ".scprev") == 0)
         return replace_extension(path, ".scp");
+    if (strcmp(suffix, ".scfailed") == 0)
+        return replace_extension(path, ".scf");
     return NULL;
 }
 
@@ -128,7 +132,7 @@ char *save_converter_install_path(const char *source) {
         if (!original) return NULL;
         // A fingerprinted shortened export cannot reconstruct its ROM name.
         if (!ends_with(original, ".sav") && !ends_with(original, ".eep") &&
-            !ends_with(original, ".sra") && !ends_with(original, ".srm") &&
+            !ends_with(original, ".sra") &&
             !ends_with(original, ".fla")) {
             free(original);
             return NULL;
@@ -139,7 +143,7 @@ char *save_converter_install_path(const char *source) {
     }
     if (ends_with(source, ".sav")) return strdup(source);
     if (ends_with(source, ".eep") || ends_with(source, ".sra") ||
-        ends_with(source, ".srm") || ends_with(source, ".fla"))
+        ends_with(source, ".fla"))
         return replace_extension(source, ".sav");
     return NULL;
 }
@@ -164,15 +168,107 @@ static int path_status(const char *path, struct stat *st) {
     return errno == ENOENT ? 0 : -1;
 }
 
+static bool sidecar_present(const char *path, const char *suffix) {
+    struct stat st;
+    char *name = sidecar(path, suffix);
+    if (!name) return true;
+    bool present = path_status(name, &st) != 0;
+    free(name);
+    return present;
+}
+
 bool save_converter_recovery_pending(char *path) {
     struct stat st;
     int status = path_status(path, &st);
-    if (status != 0) return status < 0;
-    char *backup = sidecar(path, SAVE_CONVERTER_BACKUP_SUFFIX);
-    if (!backup) return true;
-    bool pending = path_status(backup, &st) != 0;
-    free(backup);
-    return pending;
+    if (status < 0) return true;
+    // Only an active transaction or orphan staging file blocks an existing
+    // save; a retained backup alone is normal after successful publication.
+    return sidecar_present(path, JOURNAL_SUFFIX) || sidecar_present(path, STAGING_SUFFIX) ||
+        (status == 0 && (sidecar_present(path, SAVE_CONVERTER_BACKUP_SUFFIX) ||
+                         sidecar_present(path, ".scprev")));
+}
+
+static bool compressed_header(const uint8_t *bytes, size_t count) {
+    return count >= 8 && !memcmp(bytes, "#RZIPv", 6) && bytes[7] == '#';
+}
+
+save_convert_result_t save_converter_fingerprint(const char *path, size_t size, uint32_t *crc) {
+    struct stat st;
+    if (!crc || path_status(path, &st) != 1 || !S_ISREG(st.st_mode) ||
+        st.st_size != (off_t)size) return SAVE_CONVERT_IO_ERROR;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return SAVE_CONVERT_IO_ERROR;
+    uint8_t buffer[CHUNK_SIZE];
+    uint32_t sum = UINT32_MAX;
+    size_t remaining = size;
+    save_convert_result_t result = SAVE_CONVERT_OK;
+    while (remaining) {
+        size_t count = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+        ssize_t got = read(fd, buffer, count);
+        if (got <= 0 || (size_t)got > count) { result = SAVE_CONVERT_IO_ERROR; break; }
+        for (ssize_t i = 0; i < got; i++) {
+            sum ^= buffer[i];
+            for (unsigned bit = 0; bit < 8; bit++)
+                sum = (sum >> 1) ^ (0xedb88320u & (0u - (sum & 1u)));
+        }
+        remaining -= (size_t)got;
+    }
+    if (result == SAVE_CONVERT_OK && read(fd, buffer, 1) != 0) result = SAVE_CONVERT_IO_ERROR;
+    if (close(fd) != 0) result = SAVE_CONVERT_IO_ERROR;
+    if (result == SAVE_CONVERT_OK) *crc = ~sum;
+    return result;
+}
+
+static bool fingerprint_matches(const char *path, size_t size, uint32_t expected) {
+    uint32_t crc;
+    return save_converter_fingerprint(path, size, &crc) == SAVE_CONVERT_OK && crc == expected;
+}
+
+static save_convert_result_t check_space(size_t bytes) {
+    DWORD clusters = 0;
+    FATFS *fs = NULL;
+    if (f_getfree("", &clusters, &fs) != FR_OK || !fs || !fs->csize)
+        return SAVE_CONVERT_IO_ERROR;
+    // FAT sector size is fixed by this project's FatFs configuration.
+    uint64_t cluster_size = (uint64_t)fs->csize * FF_MAX_SS;
+    uint64_t needed = ((uint64_t)bytes + cluster_size - 1) / cluster_size;
+    // Original and backup are renamed, not copied; reserve eight clusters for
+    // the journal and long-name directory growth in addition to the full staged output.
+    return (uint64_t)clusters >= needed + 8 ? SAVE_CONVERT_OK : SAVE_CONVERT_NO_SPACE;
+}
+
+save_convert_result_t save_converter_validate_native(char *path, size_t target) {
+    struct stat st;
+    if (!save_converter_target_size(target)) return SAVE_CONVERT_UNSUPPORTED;
+    int status = path_status(path, &st);
+    if (status == 0) return SAVE_CONVERT_MISSING;
+    if (status < 0 || !S_ISREG(st.st_mode)) return SAVE_CONVERT_IO_ERROR;
+    if (st.st_size != (off_t)target) return SAVE_CONVERT_UNSUPPORTED;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return SAVE_CONVERT_IO_ERROR;
+    uint8_t bytes[8];
+    ssize_t count = read(fd, bytes, sizeof(bytes));
+    if (close(fd) != 0 || count != (ssize_t)sizeof(bytes)) return SAVE_CONVERT_IO_ERROR;
+    return compressed_header(bytes, sizeof(bytes)) ? SAVE_CONVERT_UNSUPPORTED : SAVE_CONVERT_OK;
+}
+
+bool save_converter_source_compatible(const char *path, size_t target, save_export_type_t type) {
+    if (!save_converter_target_size(target)) return false;
+    if (type != SAVE_EXPORT_TYPE_COUNT) {
+        save_export_plan_t plan;
+        if (!save_converter_export_plan(type, SAVE_EXPORT_GOPHER64, &plan) || plan.source_size != target) return false;
+    }
+    if (ends_with(path, ".srm") || ends_with(path, ".srm" SAVE_CONVERTER_COPY_SUFFIX)) return false;
+    if (ends_with(path, ".eep") || ends_with(path, ".eep" SAVE_CONVERTER_COPY_SUFFIX))
+        return (target == 512 || target == 2048) &&
+            (type == SAVE_EXPORT_EEPROM_4K || type == SAVE_EXPORT_EEPROM_16K || type == SAVE_EXPORT_TYPE_COUNT);
+    if (ends_with(path, ".sra") || ends_with(path, ".sra" SAVE_CONVERTER_COPY_SUFFIX))
+        return (target == 32768 || target == 98304 || target == 131072) &&
+            (type == SAVE_EXPORT_SRAM_256K || type == SAVE_EXPORT_SRAM_BANKED ||
+             type == SAVE_EXPORT_SRAM_1M || type == SAVE_EXPORT_TYPE_COUNT);
+    if (ends_with(path, ".fla") || ends_with(path, ".fla" SAVE_CONVERTER_COPY_SUFFIX))
+        return target == 131072 && (type == SAVE_EXPORT_FLASHRAM || type == SAVE_EXPORT_TYPE_COUNT);
+    return ends_with(path, ".sav");
 }
 
 // Read every source byte. Only trim a uniform trailing run of 0x00 or 0xff;
@@ -208,7 +304,7 @@ static save_convert_result_t transform(char *source, FILE *output, FILE *verify,
         // RetroArch RZIP has a fixed magic, including a binary version byte.
         // Never treat a recognizable compressed container as raw cartridge RAM,
         // even if its compressed length happens to match a supported size.
-        if (offset == 0 && count >= 8 && memcmp(buffer, "#RZIPv", 6) == 0 && buffer[7] == '#') {
+        if (offset == 0 && compressed_header(buffer, count)) {
             result = SAVE_CONVERT_UNSUPPORTED;
             break;
         }
@@ -265,7 +361,8 @@ save_convert_result_t save_converter_probe(char *path, size_t target, size_t *ac
     if (status < 0 || !S_ISREG(st.st_mode)) return SAVE_CONVERT_IO_ERROR;
     if (st.st_size < 0 || st.st_size > (off_t)SAVE_CONVERTER_MAX_SIZE) return SAVE_CONVERT_UNSUPPORTED;
     *actual = (size_t)st.st_size;
-    if (*actual == target) return SAVE_CONVERT_OK;
+    if (save_converter_recovery_pending(path)) return SAVE_CONVERT_RECOVERY;
+    if (*actual == target) return save_converter_validate_native(path, target);
     if (*actual < target || !save_converter_source_size(*actual)) return SAVE_CONVERT_UNSUPPORTED;
 
     char *backup = sidecar(path, SAVE_CONVERTER_BACKUP_SUFFIX);
@@ -377,87 +474,231 @@ static save_convert_result_t render_retroarch(char *source, FILE *output, FILE *
         emit_fill(output, verify, 0xff, RETRO_FLASH_SIZE);
 }
 
+char *save_converter_merge_template(const char *source) {
+    if (!source || !ends_with(source, ".sav") || ends_with(source, SAVE_CONVERTER_COPY_SUFFIX)) return NULL;
+    return replace_extension(source, ".srm");
+}
+
+static bool valid_pak_header(const uint8_t *page) {
+    const unsigned copies[] = {1, 3, 4, 6};
+    bool valid = false;
+    for (size_t i = 0; i < sizeof(copies) / sizeof(copies[0]); i++) {
+        const uint8_t *id = page + copies[i] * 32;
+        uint16_t sum = 0;
+        for (unsigned j = 0; j < 28; j += 2)
+            sum = (uint16_t)(sum + ((uint16_t)id[j] << 8) + id[j + 1]);
+        if (id[26] == 1 && sum == (((uint16_t)id[28] << 8) | id[29]) &&
+            (uint16_t)(0xfff2u - sum) == (((uint16_t)id[30] << 8) | id[31])) valid = true;
+    }
+    return valid;
+}
+
+static bool valid_pak_table(const uint8_t *page) {
+    unsigned sum = 0;
+    for (unsigned i = 10; i < 256; i++) sum += page[i];
+    return (uint8_t)sum == page[1];
+}
+
+save_convert_result_t save_converter_merge_validate(const char *source, uint32_t *crc) {
+    char *template = save_converter_merge_template(source);
+    if (!template) return SAVE_CONVERT_UNSUPPORTED;
+    if (sidecar_present(template, JOURNAL_SUFFIX) || sidecar_present(template, STAGING_SUFFIX)) {
+        free(template); return SAVE_CONVERT_RECOVERY;
+    }
+    save_convert_result_t result = save_converter_fingerprint(template, SAVE_CONVERTER_RETROARCH_SIZE, crc);
+    if (result != SAVE_CONVERT_OK) { free(template); return result; }
+    int fd = open(template, O_RDONLY);
+    free(template);
+    if (fd < 0) return SAVE_CONVERT_IO_ERROR;
+    uint8_t pages[3 * RETRO_PAGE_SIZE];
+    uint8_t magic[8];
+    result = read(fd, magic, sizeof(magic)) == (ssize_t)sizeof(magic) &&
+        !compressed_header(magic, sizeof(magic)) ? SAVE_CONVERT_OK : SAVE_CONVERT_UNSUPPORTED;
+    // Validate at least one intact ID and allocation table per Pak. Never
+    // repair, format or reinterpret the user's existing directory/data bytes.
+    for (unsigned i = 0; i < 4 && result == SAVE_CONVERT_OK; i++) {
+        off_t offset = RETRO_EEPROM_SIZE + i * RETRO_PAK_SIZE;
+        if (lseek(fd, offset, SEEK_SET) != offset || read(fd, pages, sizeof(pages)) != (ssize_t)sizeof(pages)) {
+            result = SAVE_CONVERT_IO_ERROR; break;
+        }
+        if (!valid_pak_header(pages) ||
+            (!valid_pak_table(pages + RETRO_PAGE_SIZE) && !valid_pak_table(pages + 2 * RETRO_PAGE_SIZE))) {
+            result = SAVE_CONVERT_UNSUPPORTED; break;
+        }
+    }
+    if (close(fd) != 0) result = SAVE_CONVERT_IO_ERROR;
+    return result;
+}
+
+// Copy the entire valid template verbatim except the exact cartridge span.
+static save_convert_result_t render_merged(char *source, char *template, FILE *output,
+    FILE *verify, size_t actual, save_export_type_t type, save_convert_order_t order) {
+    size_t offset = type == SAVE_EXPORT_SRAM_256K ? 0x20800u :
+        type == SAVE_EXPORT_FLASHRAM ? 0x28800u : 0u;
+    FILE *input = fopen(template, "rb");
+    if (!input) return SAVE_CONVERT_IO_ERROR;
+    uint8_t block[512];
+    save_convert_result_t result = SAVE_CONVERT_OK;
+    for (size_t pos = 0; pos < SAVE_CONVERTER_RETROARCH_SIZE;) {
+        if (pos == offset) {
+            result = transform(source, output, verify, actual, actual, order);
+            if (result != SAVE_CONVERT_OK || fseek(input, (long)actual, SEEK_CUR) != 0) {
+                if (result == SAVE_CONVERT_OK) result = SAVE_CONVERT_IO_ERROR;
+                break;
+            }
+            pos += actual;
+        } else {
+            size_t count = sizeof(block);
+            if (fread(block, 1, count, input) != count) { result = SAVE_CONVERT_IO_ERROR; break; }
+            result = emit_bytes(output, verify, block, count);
+            if (result != SAVE_CONVERT_OK) break;
+            pos += count;
+        }
+    }
+    if (result == SAVE_CONVERT_OK && (fgetc(input) != EOF || ferror(input))) result = SAVE_CONVERT_IO_ERROR;
+    if (fclose(input) != 0) result = SAVE_CONVERT_IO_ERROR;
+    return result;
+}
+
+static save_convert_result_t render_output(char *source, char *template, FILE *output, FILE *verify,
+    size_t actual, size_t target, save_export_type_t type, save_convert_order_t order) {
+    if (template) return render_merged(source, template, output, verify, actual, type, order);
+    return type != SAVE_EXPORT_TYPE_COUNT ? render_retroarch(source, output, verify, actual, type, order) :
+        transform(source, output, verify, actual, target, order);
+}
+
+static bool start_journal(const char *path) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    if (fd < 0) return false;
+    // A persistent presence marker is sufficient: recovery never assumes
+    // that a partially completed rename or publication is safe to boot.
+    bool ok = write(fd, "1", 1) == 1;
+    if (close(fd) != 0) ok = false;
+    return ok;
+}
+
 static save_convert_result_t convert_impl(char *source, char *destination, size_t actual,
-    size_t target, save_convert_order_t order, bool replace, save_export_type_t retro_type) {
+    size_t target, save_convert_order_t order, bool replace, save_export_type_t retro_type, char *template) {
     bool retroarch = retro_type != SAVE_EXPORT_TYPE_COUNT;
     if (!save_converter_source_size(actual) || (unsigned)order > SAVE_ORDER_REVERSE_WORD)
         return SAVE_CONVERT_UNSUPPORTED;
     if (retroarch) {
         save_export_plan_t plan;
-        if (replace || !save_converter_export_plan(retro_type, SAVE_EXPORT_RETROARCH_LE, &plan) ||
+        if (replace || !save_converter_export_plan(retro_type,
+            template ? SAVE_EXPORT_RETROARCH_MERGE_LE : SAVE_EXPORT_RETROARCH_LE, &plan) ||
             actual != plan.source_size || target != plan.output_size || order != plan.order)
             return SAVE_CONVERT_UNSUPPORTED;
-    } else if (!save_converter_target_size(target)) return SAVE_CONVERT_UNSUPPORTED;
+    } else if (!save_converter_source_compatible(source, target, SAVE_EXPORT_TYPE_COUNT)) return SAVE_CONVERT_UNSUPPORTED;
+    if (!retroarch && !save_converter_target_size(target)) return SAVE_CONVERT_UNSUPPORTED;
+
     char *stage = sidecar(destination, STAGING_SUFFIX);
+    char *journal = sidecar(destination, JOURNAL_SUFFIX);
     char *backup = replace ? sidecar(destination, SAVE_CONVERTER_BACKUP_SUFFIX) : NULL;
     save_convert_result_t result = SAVE_CONVERT_UNSUPPORTED;
-    if (!stage || (replace && !backup)) goto done;
+    if (!stage || !journal || (replace && !backup)) goto done;
     struct stat st;
     int dest_status = path_status(destination, &st);
     if ((!replace && dest_status != 0) ||
-        (replace && (dest_status != 1 || !S_ISREG(st.st_mode) || path_status(backup, &st) != 0))) {
-        result = SAVE_CONVERT_CONFLICT;
-        goto done;
+        (replace && (dest_status != 1 || !S_ISREG(st.st_mode) || path_status(backup, &st) != 0)) ||
+        path_status(stage, &st) != 0 || path_status(journal, &st) != 0) {
+        result = SAVE_CONVERT_CONFLICT; goto done;
+    }
+    uint32_t original_crc, template_crc = 0, dest_crc = 0, staged_crc;
+    size_t dest_size = 0;
+    result = check_space(target);
+    if (result != SAVE_CONVERT_OK) goto done;
+    result = save_converter_fingerprint(source, actual, &original_crc);
+    if (result != SAVE_CONVERT_OK) goto done;
+    if (template) {
+        result = save_converter_merge_validate(source, &template_crc);
+        if (result != SAVE_CONVERT_OK) goto done;
+    }
+    if (replace) {
+        if (path_status(destination, &st) != 1 || st.st_size < 0 ||
+            st.st_size > (off_t)SAVE_CONVERTER_MAX_SIZE) { result = SAVE_CONVERT_CONFLICT; goto done; }
+        dest_size = (size_t)st.st_size;
+        result = save_converter_fingerprint(destination, dest_size, &dest_crc);
+        if (result != SAVE_CONVERT_OK) goto done;
     }
 
-    // FatFs O_EXCL maps to create-new: never touch someone else's staging file.
     int fd = open(stage, O_WRONLY | O_CREAT | O_EXCL, 0666);
-    if (fd < 0) {
-        result = errno == EEXIST ? SAVE_CONVERT_CONFLICT : SAVE_CONVERT_IO_ERROR;
-        goto done;
-    }
+    if (fd < 0) { result = errno == EEXIST ? SAVE_CONVERT_CONFLICT : SAVE_CONVERT_IO_ERROR; goto done; }
     FILE *output = fdopen(fd, "wb");
-    if (!output) {
-        close(fd);
-        result = SAVE_CONVERT_IO_ERROR;
-        goto discard;
-    }
-    result = retroarch ? render_retroarch(source, output, NULL, actual, retro_type, order) :
-        transform(source, output, NULL, actual, target, order);
+    if (!output) { close(fd); result = SAVE_CONVERT_IO_ERROR; goto discard; }
+    result = render_output(source, template, output, NULL, actual, target, retro_type, order);
     if (fclose(output) != 0) result = SAVE_CONVERT_IO_ERROR;
     if (result != SAVE_CONVERT_OK) goto discard;
-    if (path_status(stage, &st) != 1 || !S_ISREG(st.st_mode) || st.st_size != (off_t)target) {
-        result = SAVE_CONVERT_IO_ERROR;
-        goto discard;
-    }
-
+    result = save_converter_fingerprint(stage, target, &staged_crc);
+    if (result != SAVE_CONVERT_OK) goto discard;
     FILE *verify = fopen(stage, "rb");
-    if (!verify) {
-        result = SAVE_CONVERT_VERIFY_ERROR;
-        goto discard;
-    }
-    result = retroarch ? render_retroarch(source, NULL, verify, actual, retro_type, order) :
-        transform(source, NULL, verify, actual, target, order);
-    if (result == SAVE_CONVERT_OK && (fgetc(verify) != EOF || ferror(verify)))
-        result = SAVE_CONVERT_VERIFY_ERROR;
+    if (!verify) { result = SAVE_CONVERT_VERIFY_ERROR; goto discard; }
+    result = render_output(source, template, NULL, verify, actual, target, retro_type, order);
+    if (result == SAVE_CONVERT_OK && (fgetc(verify) != EOF || ferror(verify))) result = SAVE_CONVERT_VERIFY_ERROR;
     if (fclose(verify) != 0) result = SAVE_CONVERT_VERIFY_ERROR;
     if (result != SAVE_CONVERT_OK) goto discard;
+    if (!fingerprint_matches(source, actual, original_crc) ||
+        (template && !fingerprint_matches(template, SAVE_CONVERTER_RETROARCH_SIZE, template_crc)) ||
+        (replace && !fingerprint_matches(destination, dest_size, dest_crc))) {
+        result = SAVE_CONVERT_CHANGED; goto discard;
+    }
+    if (!fingerprint_matches(stage, target, staged_crc)) {
+        result = SAVE_CONVERT_VERIFY_ERROR; goto discard;
+    }
 
-    // FatFs rename never overwrites an existing destination. On replacement
-    // failure, try restoring the original; if that fails, retain the backup.
+    // Durable-as-FAT-allows marker before changing the canonical filename.
+    // If any following operation fails ambiguously, leave it for recovery.
+    if (!start_journal(journal)) {
+        result = path_status(journal, &st) == 0 ? SAVE_CONVERT_IO_ERROR : SAVE_CONVERT_RECOVERY;
+        goto discard;
+    }
     if (replace && f_rename(strip_fs_prefix(destination), strip_fs_prefix(backup)) != FR_OK) {
         result = SAVE_CONVERT_IO_ERROR;
+        if (!fingerprint_matches(destination, dest_size, dest_crc) || path_status(backup, &st) != 0) {
+            result = SAVE_CONVERT_RECOVERY; goto done;
+        }
+        if (unlink(journal) != 0) result = SAVE_CONVERT_RECOVERY;
         goto discard;
     }
     if (f_rename(strip_fs_prefix(stage), strip_fs_prefix(destination)) != FR_OK) {
         result = SAVE_CONVERT_IO_ERROR;
-        if (replace && f_rename(strip_fs_prefix(backup), strip_fs_prefix(destination)) != FR_OK)
-            result = SAVE_CONVERT_RECOVERY;
+        if (path_status(destination, &st) != 0) { result = SAVE_CONVERT_RECOVERY; goto done; }
+        if (replace && (f_rename(strip_fs_prefix(backup), strip_fs_prefix(destination)) != FR_OK ||
+            !fingerprint_matches(destination, dest_size, dest_crc))) {
+            result = SAVE_CONVERT_RECOVERY; goto done;
+        }
+        if (unlink(journal) != 0) result = SAVE_CONVERT_RECOVERY;
         goto discard;
     }
+    // Verify final filename and, for replacing transactions, retained original.
+    if (!fingerprint_matches(destination, target, staged_crc) ||
+        (replace && !fingerprint_matches(backup, dest_size, dest_crc))) {
+        result = SAVE_CONVERT_VERIFY_ERROR;
+        if (f_rename(strip_fs_prefix(destination), strip_fs_prefix(stage)) != FR_OK) {
+            result = SAVE_CONVERT_RECOVERY; goto done;
+        }
+        if (replace) {
+            if (!fingerprint_matches(backup, dest_size, dest_crc) ||
+                f_rename(strip_fs_prefix(backup), strip_fs_prefix(destination)) != FR_OK ||
+                !fingerprint_matches(destination, dest_size, dest_crc)) {
+                result = SAVE_CONVERT_RECOVERY; goto done;
+            }
+        }
+        if (unlink(journal) != 0) result = SAVE_CONVERT_RECOVERY;
+        goto discard;
+    }
+    result = unlink(journal) == 0 ? SAVE_CONVERT_OK : SAVE_CONVERT_RECOVERY;
     goto done;
 
 discard:
-    unlink(stage);
+    if (unlink(stage) != 0) result = SAVE_CONVERT_RECOVERY;
 done:
-    free(stage);
-    free(backup);
+    free(stage); free(backup); free(journal);
     return result;
 }
 
 static save_convert_result_t convert(char *source, char *destination, size_t actual,
     size_t target, save_convert_order_t order, bool replace) {
-    return convert_impl(source, destination, actual, target, order, replace, SAVE_EXPORT_TYPE_COUNT);
+    return convert_impl(source, destination, actual, target, order, replace, SAVE_EXPORT_TYPE_COUNT, NULL);
 }
 
 save_convert_result_t save_converter_replace(char *path, size_t actual, size_t target) {
@@ -488,14 +729,14 @@ bool save_converter_export_plan(save_export_type_t type, save_export_profile_t p
     bool flash = type == SAVE_EXPORT_FLASHRAM;
     if (profile != SAVE_EXPORT_GOPHER64 &&
         (type == SAVE_EXPORT_SRAM_BANKED || type == SAVE_EXPORT_SRAM_1M)) return false;
-    if (profile == SAVE_EXPORT_RETROARCH_LE) {
+    if (profile == SAVE_EXPORT_RETROARCH_LE || profile == SAVE_EXPORT_RETROARCH_MERGE_LE) {
         *plan = (save_export_plan_t){
             .source_size = sizes[type],
             .output_size = SAVE_CONVERTER_RETROARCH_SIZE,
             .order = eeprom ? SAVE_ORDER_KEEP : SAVE_ORDER_REVERSE_WORD,
             .extension = ".srm",
-            .folder = "export-retroarch",
-            .name = "RetroArch N64 (LE)"
+            .folder = profile == SAVE_EXPORT_RETROARCH_MERGE_LE ? "export-retroarch-merged" : "export-retroarch",
+            .name = profile == SAVE_EXPORT_RETROARCH_MERGE_LE ? "RetroArch merge (LE)" : "RetroArch N64 (LE)"
         };
         return true;
     }
@@ -542,16 +783,20 @@ save_convert_result_t save_converter_export(char *source, size_t actual,
     if (!destination) return SAVE_CONVERT_UNSUPPORTED;
     // No profile may truncate, replace, or change the source. RetroArch's
     // combined layout adds only initialized blank memory around the source.
-    save_convert_result_t result = convert_impl(source, destination, actual,
-        plan.output_size, plan.order, false,
-        profile == SAVE_EXPORT_RETROARCH_LE ? type : SAVE_EXPORT_TYPE_COUNT);
+    bool merge = profile == SAVE_EXPORT_RETROARCH_MERGE_LE;
+    char *template = merge ? save_converter_merge_template(source) : NULL;
+    save_convert_result_t result = merge && !template ? SAVE_CONVERT_UNSUPPORTED :
+        convert_impl(source, destination, actual, plan.output_size, plan.order, false,
+            (merge || profile == SAVE_EXPORT_RETROARCH_LE) ? type : SAVE_EXPORT_TYPE_COUNT, template);
+    free(template);
     free(destination);
     return result;
 }
 
 save_convert_result_t save_converter_install(char *source, char *destination, size_t actual,
-    size_t target, save_convert_order_t order, bool allow_replace) {
+    size_t target, save_convert_order_t order, bool allow_replace, save_export_type_t type) {
     struct stat st;
+    if (!save_converter_source_compatible(source, target, type)) return SAVE_CONVERT_UNSUPPORTED;
     if (!ends_with(destination, ".sav")) return SAVE_CONVERT_UNSUPPORTED;
     int status = path_status(destination, &st);
     if (status < 0 || (status == 1 && !S_ISREG(st.st_mode))) return SAVE_CONVERT_IO_ERROR;
@@ -561,7 +806,7 @@ save_convert_result_t save_converter_install(char *source, char *destination, si
 }
 
 save_convert_result_t save_converter_find_import(char *destination, const char *sibling,
-    size_t target, size_t *actual, char **source) {
+    size_t target, save_export_type_t type, size_t *actual, char **source) {
     static const char *extensions[] = {".eep", ".sra", ".srm", ".fla", ".sav"};
     *source = NULL;
     struct stat st;
@@ -591,6 +836,10 @@ save_convert_result_t save_converter_find_import(char *destination, const char *
         }
     }
     if (*source) {
+        if ((type == SAVE_EXPORT_TYPE_COUNT && !ends_with(*source, ".sav")) ||
+            !save_converter_source_compatible(*source, target, type)) {
+            result = SAVE_CONVERT_UNSUPPORTED; goto fail;
+        }
         result = transform(*source, NULL, NULL, *actual, target, SAVE_ORDER_KEEP);
         if (result == SAVE_CONVERT_OK) return SAVE_CONVERT_READY;
     }
@@ -604,27 +853,71 @@ save_convert_result_t save_converter_restore(char *backup, size_t actual) {
     char *destination = save_converter_backup_destination(backup);
     if (!destination) return SAVE_CONVERT_UNSUPPORTED;
     char *previous = sidecar(destination, ".scprev");
+    char *journal = sidecar(destination, JOURNAL_SUFFIX);
+    char *stage = sidecar(destination, STAGING_SUFFIX);
+    char *failed = sidecar(destination, ".scfailed");
     struct stat st;
     save_convert_result_t result = SAVE_CONVERT_IO_ERROR;
-    if (!previous || path_status(backup, &st) != 1 || !S_ISREG(st.st_mode) ||
-        st.st_size != (off_t)actual || !save_converter_source_size(actual)) goto done;
+    uint32_t original_crc, previous_crc = 0;
+    size_t previous_size = 0;
+    if (!previous || !journal || !stage || !failed || !save_converter_source_size(actual) ||
+        save_converter_fingerprint(backup, actual, &original_crc) != SAVE_CONVERT_OK) goto done;
     int status = path_status(destination, &st);
     if (status < 0 || (status == 1 && !S_ISREG(st.st_mode))) goto done;
     if (status == 1) {
-        if (path_status(previous, &st) != 0) {
-            result = SAVE_CONVERT_CONFLICT; goto done;
-        }
-        if (f_rename(strip_fs_prefix(destination), strip_fs_prefix(previous)) != FR_OK) goto done;
+        if (st.st_size < 0 || st.st_size > (off_t)SAVE_CONVERTER_MAX_SIZE ||
+            path_status(previous, &st) != 0) { result = SAVE_CONVERT_CONFLICT; goto done; }
+        if (path_status(destination, &st) != 1) goto done;
+        previous_size = (size_t)st.st_size;
+        if (save_converter_fingerprint(destination, previous_size, &previous_crc) != SAVE_CONVERT_OK) goto done;
     }
-    if (f_rename(strip_fs_prefix(backup), strip_fs_prefix(destination)) != FR_OK) {
-        if (status == 1 && f_rename(strip_fs_prefix(previous), strip_fs_prefix(destination)) != FR_OK)
-            result = SAVE_CONVERT_RECOVERY;
+    int staged = path_status(stage, &st);
+    if (staged < 0 || (staged == 1 && (!S_ISREG(st.st_mode) || path_status(failed, &st) != 0))) {
+        result = SAVE_CONVERT_CONFLICT; goto done;
+    }
+    int marked = path_status(journal, &st);
+    if (marked < 0 || (marked == 1 && !S_ISREG(st.st_mode))) goto done;
+    result = check_space(actual);
+    if (result != SAVE_CONVERT_OK) goto done;
+    if (!marked && !start_journal(journal)) { result = SAVE_CONVERT_RECOVERY; goto done; }
+    // Preserve an interrupted output before reusing the staging pathname.
+    if (staged == 1 && f_rename(strip_fs_prefix(stage), strip_fs_prefix(failed)) != FR_OK) {
+        result = SAVE_CONVERT_RECOVERY; goto done;
+    }
+    // Copy the backup, never consume it: even corruption of the final
+    // rename cannot destroy the only remaining copy of the original.
+    int fd = open(stage, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    if (fd < 0) { result = SAVE_CONVERT_RECOVERY; goto done; }
+    FILE *output = fdopen(fd, "wb");
+    if (!output) { close(fd); result = SAVE_CONVERT_RECOVERY; goto done; }
+    result = transform(backup, output, NULL, actual, actual, SAVE_ORDER_KEEP);
+    if (fclose(output) != 0) result = SAVE_CONVERT_IO_ERROR;
+    if (result != SAVE_CONVERT_OK || !fingerprint_matches(stage, actual, original_crc) ||
+        !fingerprint_matches(backup, actual, original_crc) ||
+        (status == 1 && !fingerprint_matches(destination, previous_size, previous_crc))) {
+        result = SAVE_CONVERT_RECOVERY; goto done;
+    }
+    if (status == 1 && f_rename(strip_fs_prefix(destination), strip_fs_prefix(previous)) != FR_OK) {
+        result = SAVE_CONVERT_RECOVERY; goto done;
+    }
+    if (f_rename(strip_fs_prefix(stage), strip_fs_prefix(destination)) != FR_OK) {
+        result = SAVE_CONVERT_RECOVERY;
+        if (status == 1 && path_status(destination, &st) == 0 &&
+            f_rename(strip_fs_prefix(previous), strip_fs_prefix(destination)) == FR_OK &&
+            fingerprint_matches(destination, previous_size, previous_crc) &&
+            fingerprint_matches(backup, actual, original_crc) && !marked && !staged &&
+            unlink(stage) == 0 && unlink(journal) == 0) result = SAVE_CONVERT_IO_ERROR;
         goto done;
     }
-    result = SAVE_CONVERT_OK;
+    if (!fingerprint_matches(destination, actual, original_crc) ||
+        !fingerprint_matches(backup, actual, original_crc) ||
+        (status == 1 && !fingerprint_matches(previous, previous_size, previous_crc))) {
+        // Keep the valid backup and prior save, block launch until recovery.
+        result = SAVE_CONVERT_RECOVERY; goto done;
+    }
+    result = unlink(journal) == 0 ? SAVE_CONVERT_OK : SAVE_CONVERT_RECOVERY;
 done:
-    free(previous);
-    free(destination);
+    free(previous); free(journal); free(stage); free(failed); free(destination);
     return result;
 }
 
@@ -643,9 +936,11 @@ char *save_converter_error(save_convert_result_t result) {
         case SAVE_CONVERT_MISSING: return "Save file is missing";
         case SAVE_CONVERT_UNSUPPORTED: return "Unsupported size or non-padding data";
         case SAVE_CONVERT_CONFLICT: return "Output, backup or temporary file exists";
-        case SAVE_CONVERT_RECOVERY: return "Restore the conversion backup before retrying";
+        case SAVE_CONVERT_RECOVERY: return "Recovery files present; inspect before retrying";
         case SAVE_CONVERT_AMBIGUOUS: return "Multiple matching saves; use file properties";
         case SAVE_CONVERT_VERIFY_ERROR: return "Read-back verification failed; original kept";
+        case SAVE_CONVERT_CHANGED: return "Source changed; retry from preview";
+        case SAVE_CONVERT_NO_SPACE: return "Not enough free SD space";
         default: return "Save conversion failed (storage error)";
     }
 }

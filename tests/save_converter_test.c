@@ -8,7 +8,8 @@
 #include <unistd.h>
 #include <fatfs/ff.h>
 
-static unsigned renames, fail_at, fail_restore;
+static unsigned renames, fail_at, fail_restore, corrupt_rename_at;
+static bool short_write, short_read;
 static unsigned close_calls, fail_close_at;
 static const char *corrupt_stage;
 static unsigned corrupt_close_at;
@@ -38,14 +39,44 @@ FRESULT f_rename(const char *old_path, const char *new_path) {
     struct stat st;
     if (++renames == fail_at || renames == fail_restore) return FR_DISK_ERR;
     if (stat(new_path, &st) == 0 || errno != ENOENT) return FR_DISK_ERR;
-    return rename(old_path, new_path) == 0 ? FR_OK : FR_DISK_ERR;
+    if (rename(old_path, new_path) != 0) return FR_DISK_ERR;
+    if (renames == corrupt_rename_at) {
+        FILE *file = fopen(new_path, "rb+");
+        assert(file);
+        int byte = fgetc(file);
+        assert(byte != EOF && fseek(file, 0, SEEK_SET) == 0);
+        assert(fputc(byte ^ 0xff, file) == (byte ^ 0xff) && fclose(file) == 0);
+        corrupt_rename_at = 0;
+    }
+    return FR_OK;
+}
+static size_t checked_write(const void *ptr, size_t size, size_t count, FILE *file) {
+    if (short_write && count) { short_write = false; return fwrite(ptr, size, count - 1, file); }
+    return fwrite(ptr, size, count, file);
+}
+static size_t checked_read(void *ptr, size_t size, size_t count, FILE *file) {
+    if (short_read && count) { short_read = false; return fread(ptr, size, count - 1, file); }
+    return fread(ptr, size, count, file);
 }
 
+static DWORD free_clusters = 4096;
+static bool free_space_error;
+FRESULT f_getfree(const char *path, DWORD *clusters, FATFS **filesystem) {
+    static FATFS fs = {.csize = 1, .n_fatent = 4098};
+    (void)path;
+    if (free_space_error) return FR_DISK_ERR;
+    *clusters = free_clusters; *filesystem = &fs;
+    return FR_OK;
+}
 char *strip_fs_prefix(char *path) { return path; }
 
 #define fclose checked_close
+#define fwrite checked_write
+#define fread checked_read
 #include "../src/menu/save_converter.c"
 #undef fclose
+#undef fwrite
+#undef fread
 
 static void write_file(const char *path, const uint8_t *data, size_t count) {
     FILE *file = fopen(path, "wb");
@@ -174,8 +205,13 @@ int main(void) {
     assert(save_converter_probe(file, 512, &actual) == SAVE_CONVERT_RECOVERY);
     expect_file(backup, data, sizeof(data));
     fail_at = fail_restore = 0;
-    assert(f_rename(backup, file) == FR_OK);
+    assert(save_converter_restore(backup, sizeof(data)) == SAVE_CONVERT_OK);
+    char *failed = sidecar(file, ".scfailed");
+    assert(failed && unlink(failed) == 0);
+    free(failed);
     assert(!save_converter_recovery_pending(file));
+    expect_file(backup, data, sizeof(data));
+    assert(unlink(backup) == 0);
 
     // A short source may only be expanded explicitly, using erased 0xff bytes.
     write_file(file, data, 512);
@@ -213,24 +249,24 @@ int main(void) {
     snprintf(nested, sizeof(nested), "%s/game.sav", folder);
     assert(mkdir(folder, 0700) == 0);
     char *source = NULL;
-    assert(save_converter_find_import(file, file, 512, &actual, &source) == SAVE_CONVERT_MISSING);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_MISSING);
     write_file(eep, data, sizeof(data));
-    assert(save_converter_find_import(file, file, 512, &actual, &source) == SAVE_CONVERT_READY);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_READY);
     assert(actual == sizeof(data) && strcmp(source, eep) == 0);
     free(source);
-    assert(save_converter_find_import(nested, file, 512, &actual, &source) == SAVE_CONVERT_READY);
+    assert(save_converter_find_import(nested, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_READY);
     assert(strcmp(source, eep) == 0);
     free(source);
     write_file(sra, data, 512);
-    assert(save_converter_find_import(file, file, 512, &actual, &source) == SAVE_CONVERT_AMBIGUOUS);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_AMBIGUOUS);
     assert(source == NULL && unlink(sra) == 0);
-    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_KEEP, true) == SAVE_CONVERT_CONFLICT);
-    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_KEEP, false) == SAVE_CONVERT_OK);
+    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_KEEP, true, SAVE_EXPORT_EEPROM_4K) == SAVE_CONVERT_CONFLICT);
+    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_KEEP, false, SAVE_EXPORT_EEPROM_4K) == SAVE_CONVERT_OK);
     expect_file(file, data, 512);
     expect_file(eep, data, sizeof(data));
-    assert(save_converter_find_import(file, file, 512, &actual, &source) == SAVE_CONVERT_CONFLICT);
-    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_SWAP_BYTES, false) == SAVE_CONVERT_CONFLICT);
-    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_SWAP_BYTES, true) == SAVE_CONVERT_OK);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_CONFLICT);
+    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_SWAP_BYTES, false, SAVE_EXPORT_EEPROM_4K) == SAVE_CONVERT_CONFLICT);
+    assert(save_converter_install(eep, file, sizeof(data), 512, SAVE_ORDER_SWAP_BYTES, true, SAVE_EXPORT_EEPROM_4K) == SAVE_CONVERT_OK);
     for (size_t i = 0; i < 512; i++) converted[i] = data[i ^ 1];
     expect_file(file, converted, 512);
     expect_file(backup, data, 512);
@@ -249,8 +285,8 @@ int main(void) {
     assert(save_converter_restore(backup, 512) == SAVE_CONVERT_OK);
     expect_file(file, data, 512);
     expect_file(previous, converted, 512);
-    assert(access(backup, F_OK) != 0);
-    assert(unlink(previous) == 0 && unlink(file) == 0 && unlink(eep) == 0);
+    expect_file(backup, data, 512);
+    assert(unlink(backup) == 0 && unlink(previous) == 0 && unlink(file) == 0 && unlink(eep) == 0);
     assert(rmdir(folder) == 0);
 
     // Maximum-length FAT names retain their entire stem in reversible sidecars.
@@ -278,7 +314,8 @@ int main(void) {
     assert(save_converter_restore(longbackup, sizeof(data)) == SAVE_CONVERT_OK);
     expect_file(longpath, data, sizeof(data));
     expect_file(longprevious, data, 512);
-    assert(unlink(longpath) == 0 && unlink(longprevious) == 0 && unlink(longcopy) == 0);
+    expect_file(longbackup, data, sizeof(data));
+    assert(unlink(longbackup) == 0 && unlink(longpath) == 0 && unlink(longprevious) == 0 && unlink(longcopy) == 0);
     free(longbackup); free(longstage); free(longprevious); free(longcopy);
     // Emulator export compatibility matrix. No save-type substitution,
     // arbitrary byte order or trimming is allowed in a named target preset.
@@ -415,6 +452,108 @@ int main(void) {
     assert(access(export_stage, F_OK) != 0);
     assert(unlink(exported) == 0 && unlink(longpath) == 0);
     free(exported); free(export_stage);
+    // Merge an existing, validated .srm. Make the non-selected regions
+    // nonblank, including Pak data and the EEPROM tail, and compare every byte.
+    char merge_dir[512], template_path[512];
+    snprintf(merge_dir, sizeof(merge_dir), "%s/export-retroarch-merged", root);
+    snprintf(template_path, sizeof(template_path), "%s/game.srm", root);
+    assert(mkdir(merge_dir, 0700) == 0);
+    write_file(file, native, 512);
+    assert(save_converter_export(file, 512, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_RETROARCH_LE) == SAVE_CONVERT_OK);
+    exported = save_converter_export_path(file, SAVE_EXPORT_EEPROM_4K, SAVE_EXPORT_RETROARCH_LE);
+    static uint8_t template_data[296960], merged_expected[296960];
+    FILE *template_file = fopen(exported, "rb");
+    assert(template_file && fread(template_data, 1, sizeof(template_data), template_file) == sizeof(template_data));
+    assert(fclose(template_file) == 0 && unlink(exported) == 0);
+    free(exported);
+    template_data[0x800 + 0x600] = 0x42; // existing Pak data
+    template_data[0x700] = 0x12; // unused EEPROM tail
+    template_data[0x20803] = 0x37; // SRAM
+    template_data[0x2880a] = 0x81; // FlashRAM
+    write_file(template_path, template_data, sizeof(template_data));
+    uint32_t crc;
+    assert(save_converter_merge_validate(file, &crc) == SAVE_CONVERT_OK);
+    for (unsigned type = 0; type < SAVE_EXPORT_TYPE_COUNT; type++) {
+        if (type == SAVE_EXPORT_SRAM_BANKED || type == SAVE_EXPORT_SRAM_1M) continue;
+        write_file(file, native, sizes[type]);
+        memcpy(merged_expected, template_data, sizeof(merged_expected));
+        for (size_t i = 0; i < sizes[type]; i++)
+            merged_expected[offsets[type]+i] = native[i ^ (type >= SAVE_EXPORT_SRAM_256K ? 3u : 0u)];
+        exported = save_converter_export_path(file, type, SAVE_EXPORT_RETROARCH_MERGE_LE);
+        assert(exported && save_converter_export(file, sizes[type], type, SAVE_EXPORT_RETROARCH_MERGE_LE) == SAVE_CONVERT_OK);
+        expect_file(exported, merged_expected, sizeof(merged_expected));
+        expect_file(file, native, sizes[type]);
+        expect_file(template_path, template_data, sizeof(template_data));
+        assert(save_converter_export(file, sizes[type], type, SAVE_EXPORT_RETROARCH_MERGE_LE) == SAVE_CONVERT_CONFLICT);
+        assert(unlink(exported) == 0);
+        free(exported);
+    }
+    write_file(template_path, template_data, 512);
+    assert(save_converter_merge_validate(file, &crc) != SAVE_CONVERT_OK);
+    memset(template_data + 0x800, 0, 256);
+    write_file(template_path, template_data, sizeof(template_data));
+    assert(save_converter_merge_validate(file, &crc) == SAVE_CONVERT_UNSUPPORTED);
+    assert(unlink(template_path) == 0 && rmdir(merge_dir) == 0);
+
+    // Free space errors, short writes/reads and data changes are fail-closed.
+    write_file(file, native, 512);
+    free_clusters = 1;
+    assert(save_converter_copy(file, 512, 2048, SAVE_ORDER_KEEP) == SAVE_CONVERT_NO_SPACE);
+    free_clusters = 4096; free_space_error = true;
+    assert(save_converter_copy(file, 512, 2048, SAVE_ORDER_KEEP) == SAVE_CONVERT_IO_ERROR);
+    free_space_error = false;
+    short_write = true;
+    assert(save_converter_copy(file, 512, 2048, SAVE_ORDER_KEEP) == SAVE_CONVERT_IO_ERROR);
+    short_read = true;
+    assert(save_converter_copy(file, 512, 2048, SAVE_ORDER_KEEP) == SAVE_CONVERT_IO_ERROR);
+    expect_file(file, native, 512);
+    assert(access(copy, F_OK) != 0 && access(copy_stage, F_OK) != 0);
+    close_calls = 0; corrupt_stage = file; corrupt_close_at = 4;
+    assert(save_converter_copy(file, 512, 2048, SAVE_ORDER_KEEP) == SAVE_CONVERT_CHANGED);
+    assert(access(copy, F_OK) != 0 && access(copy_stage, F_OK) != 0);
+    write_file(file, data, sizeof(data));
+    // A fault during the final publication causes verified rollback.
+    renames = 0; corrupt_rename_at = 2;
+    assert(save_converter_replace(file, sizeof(data), 512) == SAVE_CONVERT_VERIFY_ERROR);
+    expect_file(file, data, sizeof(data));
+    assert(!save_converter_recovery_pending(file));
+    // If rollback cannot quarantine the corrupted output, the journal
+    // prevents the existing canonical path from being booted.
+    renames = 0; corrupt_rename_at = 2; fail_at = 3;
+    assert(save_converter_replace(file, sizeof(data), 512) == SAVE_CONVERT_RECOVERY);
+    assert(save_converter_recovery_pending(file));
+    expect_file(backup, data, sizeof(data));
+    fail_at = 0;
+    assert(save_converter_restore(backup, sizeof(data)) == SAVE_CONVERT_OK);
+    expect_file(file, data, sizeof(data));
+    expect_file(backup, data, sizeof(data));
+    assert(!save_converter_recovery_pending(file));
+    assert(unlink(backup) == 0 && unlink(previous) == 0 && unlink(file) == 0);
+    // Orphan temporary files and journal markers block even if a .sav exists.
+    write_file(stage, native, 512);
+    assert(save_converter_recovery_pending(file));
+    assert(unlink(stage) == 0);
+    char *journal = sidecar(file, JOURNAL_SUFFIX);
+    assert(journal);
+    write_file(file, native, 512);
+    write_file(journal, native, 1);
+    assert(save_converter_recovery_pending(file));
+    assert(save_converter_probe(file, 512, &actual) == SAVE_CONVERT_RECOVERY);
+    assert(unlink(journal) == 0); free(journal);
+    // RZIP magic in an exact native-size file must also block direct loading.
+    write_file(file, compressed, sizeof(compressed));
+    assert(save_converter_validate_native(file, 512) == SAVE_CONVERT_UNSUPPORTED);
+    assert(save_converter_probe(file, 512, &actual) == SAVE_CONVERT_UNSUPPORTED);
+    assert(unlink(file) == 0);
+    write_file(sra, native, 512);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_UNSUPPORTED);
+    assert(unlink(sra) == 0);
+    write_file(template_path, native, 512);
+    assert(save_converter_find_import(file, file, 512, SAVE_EXPORT_EEPROM_4K, &actual, &source) == SAVE_CONVERT_UNSUPPORTED);
+    assert(unlink(template_path) == 0);
+    write_file(file, (const uint8_t *)"123456789", 9);
+    assert(save_converter_fingerprint(file, 9, &crc) == SAVE_CONVERT_OK && crc == 0xcbf43926u);
+    assert(unlink(file) == 0);
     assert(rmdir(retro_dir) == 0 && rmdir(gopher_dir) == 0 && rmdir(mupen_dir) == 0);
     assert(rmdir(root) == 0);
     puts("Save converter tests passed");
