@@ -22,7 +22,7 @@ static const char *image_extensions[] = { "png", "jpg", "jpeg", NULL };
 static const char *music_extensions[] = { "mp3", NULL };
 static const char *n64_rom_extensions[] = { "z64", "n64", "v64", "rom", NULL };
 static const char *patch_extensions[] = { "bps", "ips", "aps", "ups", "xdelta", "vcdiff", NULL };
-static const char *save_extensions[] = { "sav", "eep", "sra", "srm", "fla", NULL };
+static const char *save_extensions[] = { "sav", "eep", "sra", "srm", "fla", "scbak", "scb", NULL };
 static const char *text_extensions[] = { "txt", "ini", "yml", "yaml", NULL };
 static const char *rom_meta_extensions[] = { "meta", "metadata", NULL };
 

@@ -110,7 +110,7 @@ char *cart_load_convert_error_message (cart_load_err_t err) {
         case CART_LOAD_OK: return "Cart load OK";
         case CART_LOAD_ERR_ROM_LOAD_FAIL: return "Error occured during ROM loading";
         case CART_LOAD_ERR_SAVE_LOAD_FAIL: return "Could not load save file.\nCheck its size and byte order.";
-        case CART_LOAD_ERR_SAVE_RECOVERY: return "Save recovery needed.\nRestore the .scbak original before retrying.";
+        case CART_LOAD_ERR_SAVE_RECOVERY: return "Save recovery needed.\nRestore the .scbak/.scb original before retrying.";
         case CART_LOAD_ERR_BOOT_MODE_FAIL: return "Error occured during boot mode setting";
         case CART_LOAD_ERR_64DD_PRESENT: return "64DD accessory is connected to the N64";
         case CART_LOAD_ERR_64DD_IPL_NOT_FOUND: return "Required 64DD IPL file was not found";

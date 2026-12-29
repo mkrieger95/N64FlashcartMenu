@@ -16,6 +16,8 @@ typedef enum {
     SAVE_CONVERT_CONFLICT,
     SAVE_CONVERT_RECOVERY,
     SAVE_CONVERT_IO_ERROR,
+    SAVE_CONVERT_AMBIGUOUS,
+    SAVE_CONVERT_VERIFY_ERROR,
 } save_convert_result_t;
 
 typedef enum {
@@ -36,6 +38,16 @@ bool save_converter_recovery_pending(char *path);
 save_convert_result_t save_converter_replace(char *path, size_t actual, size_t target);
 // Create a separate converted copy; never overwrite the source or a destination.
 save_convert_result_t save_converter_copy(char *path, size_t actual, size_t target, save_convert_order_t order);
+// Returned paths are heap allocated; caller frees.
+char *save_converter_install_path(const char *source);
+char *save_converter_backup_destination(const char *backup);
+char *save_converter_copy_path(const char *source);
+save_convert_result_t save_converter_install(char *source, char *destination, size_t actual,
+    size_t target, save_convert_order_t order, bool allow_replace);
+save_convert_result_t save_converter_find_import(char *destination, const char *sibling,
+    size_t target, size_t *actual, char **source);
+save_convert_result_t save_converter_restore(char *backup, size_t actual);
+const char *save_converter_order_name(save_convert_order_t order);
 char *save_converter_error(save_convert_result_t result);
 
 #endif
